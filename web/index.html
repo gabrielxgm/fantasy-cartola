@@ -1269,7 +1269,7 @@ function desenharLadoJogo() {
       : "Sem estatísticas desse jogo ainda."}</p>`;
     return;
   }
-  const aviso = g.escalacao ? `<p class="suave" style="font-size:12px;margin:8px 0">Escalação ${g.escalacao} (fonte: ${FONTE_DADOS}). Os pontos aparecem depois do jogo.</p>` : "";
+  const aviso = g.escalacao ? `<p class="suave" style="font-size:12px;margin:8px 0">Escalação ${g.escalacao} (fonte: ${FONTE_DADOS}).</p>` : "";
   $("#rj-lista").innerHTML = aviso + t.jogadores.map(j => {
     const det = j.pos === "T"
       ? `${esc(j.resultado || "")} · soma dos pontos do time ÷ 11${j.resultado === "vitória" ? " + 1 pela vitória" : ""}`
