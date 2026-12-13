@@ -1152,7 +1152,7 @@ function blocoNaRodada(j) {
     : j.pos === "T" ? `<div class="suave" style="margin-top:8px">Soma dos jogadores do time ÷ 11${r.resultado === "vitória" ? " + 1 pela vitória" : ""} (${esc(r.resultado)})</div>`
     : `<div class="suave" style="margin-top:8px">Sem scouts até agora.</div>`;
   return `<div class="na-rodada"><div class="nr-cab">${titulo}
-      <div style="text-align:right">${r.parcial ? VIVO : ""}${total}${varRodada(r)}</div></div>
+      <div style="text-align:right">${r.vivo ? VIVO : ""}${total}${varRodada(r)}</div></div>
     ${lista}</div>`;
 }
 async function abrirJogador(id) {
@@ -1179,7 +1179,7 @@ async function abrirJogador(id) {
           <div><span class="tag ${j.pos}">${esc(S.estado.posicoes[j.pos] || j.pos)}</span> <span class="suave">${esc(j.time)}</span>
           ${j.pais ? `<img class="bandeira" src="/img/bandeira/${esc(j.pais)}" alt="${esc(j.pais_nome)}" title="${esc(j.pais_nome)}" onerror="this.remove()">` : ""}
           ${tagSituacao(j)}</div>
-          <div class="suave" style="margin-top:4px">Próximo jogo: ${esc(j.proximo || "sem jogo")}</div>
+          <div class="suave" style="margin-top:4px">Próximo jogo: ${esc(j.proximo || "sem jogo")}${j.proximo && j.proximo_data ? " · " + esc(dataJogo(j.proximo_data)) : ""}</div>
         </div>
       </div>
       <button class="mini" id="fechar">fechar ✕</button>
@@ -1217,6 +1217,13 @@ async function abrirJogador(id) {
   $("#modal").classList.add("aberto");
 }
 
+// "dom 13/12 14:30" a partir de "2026-12-13 14:30"
+const dataJogo = s => {
+  const d = new Date(s.replace(" ", "T"));
+  return d.toLocaleDateString("pt-BR", {weekday: "short", day: "2-digit", month: "2-digit"}).replace(".", "") + " "
+    + d.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+};
+
 // ------------------------------------------------------------ resumo do jogo
 const SIGLA_POS = {G: "GOL", L: "LAT", Z: "ZAG", M: "MEI", A: "ATA", T: "TEC"};
 const corPts = v => v == null ? "suave" : v > 0 ? "pos" : v < 0 ? "neg" : "suave";
@@ -1240,7 +1247,7 @@ async function abrirJogo(id) {
         <div class="lado esq"><span>${esc(m.nome)}</span><img src="/img/clube/${m.id}" alt="" onerror="this.remove()"></div>
         <b>${placar}</b>
         <div class="lado dir"><img src="/img/clube/${v.id}" alt="" onerror="this.remove()"><span>${esc(v.nome)}</span></div></div>
-      ${g.status === "agendado" ? "" : `<div class="suave">${g.parcial_em ? VIVO : ""}${esc(g.status)}${g.parcial_em ? ` · ${horaParcial(g.parcial_em)}` : ""}</div>`}
+      ${g.status === "agendado" ? "" : `<div class="suave">${g.parcial_em && g.status !== "encerrado" ? VIVO : ""}${esc(g.status)}${g.parcial_em ? ` · ${horaParcial(g.parcial_em)}` : ""}</div>`}
       <div class="rj-pts"><small>PONTUAÇÃO NO FANTASY${g.parcial_em ? " (PARCIAL)" : ""}</small><div>${pts(m)} <span class="suave">×</span> ${pts(v)}</div></div>
     </div>
     <div class="rj-abas">${g.times.map((t, i) => `<button data-lado="${i}" class="${i ? "" : "ativo"}">${escudo(t.id)} ${esc(t.nome)}</button>`).join("")}</div>
@@ -1335,7 +1342,7 @@ function desenharPontos() {
   $("#lista-pontos").innerHTML = linhas.map((l, i) => `<tr><td class="suave">${ini + i + 1}</td><td><span class="tag ${l.pos}">${l.pos}</span></td>
     <td class="link" data-jog="${l.id}">${esc(l.nome)}</td><td class="suave">${esc(l.time)}</td>
     <td class="suave">x ${esc(l.adversario)} (${l.mando === "casa" ? "C" : "F"})</td><td class="num">${l.minutos}</td>
-    <td class="num">${l.parcial ? VIVO : ""}<b>${n2(l.pontos)}</b></td><td class="suave">${esc(l.scouts)}</td></tr>`).join("");
+    <td class="num">${l.vivo ? VIVO : ""}<b>${n2(l.pontos)}</b></td><td class="suave">${esc(l.scouts)}</td></tr>`).join("");
 }
 
 // ------------------------------------------------------------ meu perfil
@@ -1397,7 +1404,7 @@ function listaPerfil(e) {
       : !conta ? `<s>${n2(j.bruto)}</s>`
       : cap ? `<span class="suave">${n2(j.bruto)}</span><span class="mult">×${String(S.estado.mult_capitao).replace(".", ",")}</span><span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`
       : `<span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`;
-    const pts2 = j.situacao === "parcial" && j.bruto != null ? VIVO + pts : pts;
+    const pts2 = j.vivo && j.bruto != null ? VIVO + pts : pts;
     return `<div class="pf-card">${cap ? '<span class="cap">C</span>' : ""}${foto(j)}
       ${sobe ? '<span class="seta sobe">↑</span>' : desce ? '<span class="seta desce">↓</span>' : ""}
       <div class="nm"><b class="link" data-jog="${j.id}">${esc(j.nome)}${j.id === e.luxo ? ' <span title="reserva de luxo">★</span>' : ""}</b>
@@ -1553,7 +1560,7 @@ async function carregarRanking() {
 const linhaJogo = j => {
   const p = j.status !== "encerrado" && j.parcial;
   const gm = p ? p.gols_mandante : j.gols_mandante, gv = p ? p.gols_visitante : j.gols_visitante;
-  const st = p ? `${VIVO}${p.status === "encerrado" ? "encerrado (parcial)" : "ao vivo"} · ${horaParcial(p.atualizado_em)}`
+  const st = p ? `${p.status === "encerrado" ? "encerrado (parcial)" : VIVO + "ao vivo"} · ${horaParcial(p.atualizado_em)}`
     : j.status === "encerrado" ? "" : esc(j.status);
   return `<div data-jogo="${j.event_id}" title="ver o resumo do jogo"><span>${escudo(j.mandante_id)} ${esc(j.mandante)} <b>${gm}</b> x <b>${gv}</b> ${esc(j.visitante)} ${escudo(j.visitante_id)}</span>
         <span class="suave">${st}</span></div>`;

@@ -554,6 +554,7 @@ def api_time(dados, q):
             return {**info_jogador(dados, dados.jogadores[l["pid"]]),
                     "preco": dados.precos[r.numero].get(l["pid"], 0),
                     "pontos": l["pontos"], "bruto": l["bruto"], "situacao": l["situacao"], "capitao": l["capitao"],
+                    "vivo": l["situacao"] == "parcial" and jogador_rolando(dados, l["pid"], r.numero),
                     "substituido_por": l.get("substituido_por"), "entrou_no_lugar_de": l.get("entrou_no_lugar_de"),
                     "scouts": P.formatar_scouts(scouts.get(l["pid"], {})) or resultado.get(l["pid"], ""),
                     "proximo": prox.get(dados.jogadores[l["pid"]].time_id)}
@@ -621,6 +622,16 @@ def ao_vivo_atualizado(dados):
     return max(horas).replace(" ", "T") if horas else None
 
 
+def rolando(dados, a):
+    """A atuação parcial é de um jogo que ainda está em andamento? (encerrado na parcial = acabou, falta só o oficial)"""
+    return (dados.ao_vivo.get(str(a.event_id)) or {}).get("status") != "encerrado"
+
+
+def jogador_rolando(dados, pid, rodada):
+    a = next((a for a in dados.atuacoes_parciais if a.rodada == rodada and a.player_id == pid), None)
+    return bool(a) and rolando(dados, a)
+
+
 def api_pontos(dados, q):
     numero = int(q["rodada"]) if q.get("rodada") else max([*dados.pontos_rodada, *dados.parciais], default=None)
     r = dados.rodada(numero) if numero else None
@@ -633,7 +644,8 @@ def api_pontos(dados, q):
     return {"rodada": r.numero, "status": r.status, "fase": r.fase,
             "parcial_em": ao_vivo_atualizado(dados) if any(p for _, p in atu) else None, "linhas": [
         {**info_jogador(dados, dados.jogadores[a.player_id]), "adversario": a.adversario, "mando": a.mando,
-         "minutos": a.minutos, "pontos": a.pontos, "scouts": P.descricao_atuacao(a), "parcial": parcial}
+         "minutos": a.minutos, "pontos": a.pontos, "scouts": P.descricao_atuacao(a), "parcial": parcial,
+         "vivo": parcial and rolando(dados, a)}
         for a, parcial in atu]}
 
 
@@ -657,7 +669,7 @@ def na_rodada(dados, j):
         a = next((a for a in dados.atuacoes_parciais if a.rodada == r.numero and a.player_id == j.player_id), None)
         parcial = a is not None
     if a:
-        return {**base, "pontos": a.pontos, "minutos": a.minutos, "parcial": parcial, "resultado": a.resultado,
+        return {**base, "pontos": a.pontos, "minutos": a.minutos, "parcial": parcial, "vivo": parcial and rolando(dados, a), "resultado": a.resultado,
                 "variacao": variacao_estimada(dados, j.player_id, a.pontos), "mpv": mpv(dados, j.player_id),
                 "parcial_em": ao_vivo_atualizado(dados) if parcial else None, "scouts": scouts_lista(a.scouts)}
     if not jogo:
@@ -701,6 +713,8 @@ def api_jogador(dados, q):
             "minutos": sum(a.minutos for a in atu.values()),
             "maior": max(pts) if pts else None, "menor": min(pts) if pts else None,
             "proximo": C.proximos_jogos(dados, r_mercado).get(j.time_id),
+            "proximo_data": next((x["data"] for x in (r_mercado.jogos if r_mercado else [])
+                                  if j.time_id in (int(x["mandante_id"]), int(x["visitante_id"]))), None),
             "scouts": [{"sigla": k, "descricao": P.SCOUTS[k][0], "qtd": total_scouts[k],
                         "pontos": round(total_scouts[k] * P.SCOUTS[k][1], 2)}
                        for k in P.SCOUTS if total_scouts.get(k)],
