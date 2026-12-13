@@ -40,6 +40,10 @@ python servidor.py --host IP_DA_VPN      # para os amigos acessarem pela VPN (ex
 python cartola.py --liga laliga ranking  # linha de comando em outra liga
 ```
 
+Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada aberta (padrão: La Liga), com um
+modelo de pontos esperados treinado nas rodadas já encerradas (precisa de `numpy`; `scipy` deixa a escolha exata).
+O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
+
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o
 `servidor_automatico.py`, padrão o do Tailscale).
 
