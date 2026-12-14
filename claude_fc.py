@@ -11,7 +11,9 @@ Modelo (só informação de antes da rodada):
   - goleiro, lateral e zagueiro: + 5 x chance de SG (Poisson com gols e xG meio a meio);
   - técnico: forma x força do jogo (gols esperados a favor e contra, contra a média do time);
   - só quem está como titular na escalação provável/confirmada (sem escalação publicada do jogo: quem foi
-    titular em 3 dos últimos 5 jogos); lesionado fica fora;
+    titular em 3 dos últimos 5 jogos); lesionado fica fora, e suspenso pelos cartões também (vermelho no último jogo
+    do time, ou o 5º/10º/15º amarelo nele, sem contar os de jogo com expulsão; acertou ~99% e ~93% nas temporadas
+    25/26 e 26/27);
   - em cima disso, uma regressão por grupo de posição (G, L+Z, M, A, T) com a estimativa base, xG e xA esperados,
     preço e chance de SG, treinada nas rodadas já encerradas (titulares); com menos de MIN_TREINO linhas no grupo,
     fica a estimativa base;
@@ -256,6 +258,26 @@ def treinar(dados, r_alvo, est, rod_ev, funcao=None):
     return coefs
 
 
+def suspensos(dados, r):
+    """Quem deve cumprir suspensão na rodada r pelos cartões das rodadas anteriores (La Liga: 1 jogo pelo vermelho,
+    e pelo 5º, 10º, 15º... amarelo). Só conta se o cartão foi no último jogo do time (se ele já cumpriu, não pega)."""
+    ult_time = defaultdict(int)
+    hist = defaultdict(list)
+    for a in sorted((a for a in dados.atuacoes if a.rodada < r), key=lambda a: a.rodada):
+        ult_time[a.time_id] = max(ult_time[a.time_id], a.rodada)
+        hist[a.player_id].append(a)
+    sus = set()
+    for pid, h in hist.items():
+        u = h[-1]
+        if u.rodada != ult_time[u.time_id]:
+            continue
+        # amarelos de um jogo em que ele foi expulso (2º amarelo) não contam para o acúmulo, como na Espanha
+        amarelos = sum(a.scouts.get("CA", 0) for a in h if not a.scouts.get("CV"))
+        if u.scouts.get("CV") or (u.scouts.get("CA") and amarelos % 5 == 0):
+            sus.add(pid)
+    return sus
+
+
 def candidatos(dados, r, pasta):
     """Pontos esperados de cada jogador que deve jogar na rodada r: {posição: [dict]} (melhores primeiro)."""
     est = P.ler_csv(pasta / "estatisticas_jogadores.csv")
@@ -275,9 +297,10 @@ def candidatos(dados, r, pasta):
     ultimos = defaultdict(list)
     for a in sorted((a for a in dados.atuacoes if a.rodada < r.numero), key=lambda a: a.rodada):
         ultimos[a.player_id].append(a.minutos)
+    sus = suspensos(dados, r.numero)
     cand = defaultdict(list)
     for pid, j in dados.jogadores.items():
-        if j.time_id not in jogos or j.lesionado:
+        if j.time_id not in jogos or j.lesionado or pid in sus:
             continue
         p = j.posicao
         if p != "T":
