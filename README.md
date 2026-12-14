@@ -1,12 +1,29 @@
-# Fantasy da Champions (estilo Cartola)
+# Fantasy da Champions e da La Liga (estilo Cartola)
 
-Fantasy game pessoal da UEFA Champions League, com as regras do Cartola FC: scouts e pesos, capitão,
-banco de reservas, técnico, mercado que fecha no primeiro jogo da rodada e valorização dos jogadores.
+Fantasy game pessoal da UEFA Champions League e da La Liga, com as regras do Cartola FC: scouts e pesos, capitão,
+banco de reservas e reserva de luxo, técnico, mercado que fecha no primeiro jogo da rodada e valorização dos jogadores.
+Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a sua conta e um time em cada liga.
 
 - `coletor.py`: coletor modelo, com as buscas vazias para você escolher de onde vêm os dados.
 - `pontuacao.py`: regras do jogo (pontuação, rodadas, preço inicial e valorização).
 - `cartola.py`: linha de comando (mercado, escalar, time, ranking).
 - `servidor.py` + `web/`: interface web local, com contas para os amigos jogarem por VPN.
+- `servidor_automatico.py`: sobe o servidor quando o Windows liga e o reinicia se cair.
+- `claude_fc.py`: "Claude FC", um time do computador que escala sozinho e disputa o ranking.
+
+## O que tem no site
+
+- **Visão geral**: rodada e fechamento do mercado, posição, pontos e patrimônio do seu time, alertas de quem não
+  deve jogar (com o mercado aberto) ou capitão, maior e menor pontuador (com a rodada em andamento), topo do ranking
+  e destaques da última rodada.
+- **Escalação**: campo com as formações do Cartola, banco com um reserva por posição e reserva de luxo; contorno na
+  cor da situação (provável, dúvida, lesionado, suspenso, nulo) e, com a rodada rolando, os pontos de cada um e as
+  trocas do banco (o reserva que entrou fica no lugar do titular, com seta).
+- **Mercado**: preço, variação, MPV (mínimo para valorizar), média, última pontuação e próximo jogo, com filtros.
+- **Pontuação**, **Ranking**, **Perfil** (histórico de escalação e resumo de cada rodada) e **Rodadas** (jogos e
+  resumo de cada jogo com a pontuação de cada jogador).
+- **Parciais ao vivo**: pontos provisórios dos jogos em andamento, com bolinha vermelha enquanto o jogo rola.
+- App instalável no celular (PWA).
 
 ## Como rodar
 
@@ -24,7 +41,9 @@ arquivos...) e rode `python coletor.py`. Ele grava os CSVs (UTF-8 com BOM) que o
 | `partidas_ao_vivo.csv`, `estatisticas_ao_vivo.csv` | parciais dos jogos em andamento, mesmas colunas de `partidas.csv` (+ `atualizado_em`) e `estatisticas_jogadores.csv` (opcional) |
 
 Parciais: se esses dois arquivos existirem, os jogos ainda não encerrados no `partidas.csv` aparecem com pontos
-provisórios (campo, ficha, ranking e aba Pontuação). Eles não mudam média, preço nem valorização.
+provisórios (campo, ficha, ranking e aba Pontuação). Eles não mudam média, preço nem valorização. Com eles, o
+reserva já entra no lugar do titular que não vai mais pontuar se estiver com mais de 0 no momento (a troca desfaz
+se ele cair para 0 ou menos); a reserva de luxo espera o resultado oficial.
 
 Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão e La Liga), com a
 pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um time em
@@ -41,8 +60,10 @@ python cartola.py --liga laliga ranking  # linha de comando em outra liga
 ```
 
 Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada aberta (padrão: La Liga), com um
-modelo de pontos esperados treinado nas rodadas já encerradas (precisa de `numpy`; `scipy` deixa a escolha exata).
-O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
+modelo de pontos esperados treinado nas rodadas já encerradas: forma do jogador em cada scout, o que o adversário
+cede à função dele, chance de sair sem sofrer gol, xG/xA, preço e valorização esperada (precisa de `numpy`; `scipy`
+deixa a escolha exata). Cada ideia nova só entra se melhorar o resultado no teste rodada a rodada das temporadas
+passadas. O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
 
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o
 `servidor_automatico.py`, padrão o do Tailscale).
@@ -50,7 +71,7 @@ Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `F
 Fonte dos dados no rodapé do site: crie `fonte_dados.txt` com o nome na 1ª linha e o endereço na 2ª
 (ou a variável `FANTASY_FONTE_DADOS="Nome|https://site"`). Sem isso, aparece "fonte configurada no coletor".
 
-Projeto pessoal, sem fins comerciais e sem ligação com a UEFA, o SofaScore ou a Globo. Os dados
+Projeto pessoal, sem fins comerciais e sem ligação com a UEFA, a LaLiga, o SofaScore ou a Globo. Os dados
 e as imagens não fazem parte deste repositório.
 
 ## Créditos
