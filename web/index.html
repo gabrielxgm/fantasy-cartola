@@ -137,8 +137,8 @@
   .fig-x { right: 3px; background: rgba(0,0,0,.55); color: #fff; font-size: 10px; }
   span.fig-c, span.fig-luxo { cursor: default; }
   .fig.contorno { border-radius: 12px; box-shadow: 0 0 0 3px var(--cor-status); }
-  /* seta de troca do banco: bolinha no canto superior direito do card, com seta grossa (svg) */
-  .fig-selo { position: absolute; top: -9px; right: -9px; z-index: 3; width: 28px; height: 28px; border-radius: 50%;
+  /* seta de troca do banco: bolinha no canto inferior direito do card, com seta grossa (svg) */
+  .fig-selo { position: absolute; bottom: -9px; right: -9px; z-index: 3; width: 28px; height: 28px; border-radius: 50%;
               display: grid; place-items: center; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
   .fig-selo svg { width: 20px; height: 20px; }
   /* escudo do clube no canto inferior direito da foto, como no SofaScore: solto, com sombra, passando da borda */
@@ -354,7 +354,11 @@
   .pf-lista h4 { text-align: center; margin: 20px 0 10px; letter-spacing: .5px; }
   .pf-card { display: flex; align-items: center; gap: 14px; background: var(--painel2); border-radius: 10px; padding: 10px 14px; margin: 0 auto 8px; max-width: 620px; position: relative; overflow: hidden; }
   .pf-card .foto { width: 52px; height: 52px; }
-  .pf-card .seta { position: absolute; left: 50px; top: 44px; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; display: grid; place-items: center; font-weight: 700; }
+  /* seta de troca do banco, igual à do campo: bolinha com seta grossa no canto inferior direito da foto
+     (no canto do card ela cobriria os pontos) */
+  .pf-card .seta { position: absolute; left: 52px; bottom: 3px; width: 28px; height: 28px; border-radius: 50%; color: #fff;
+                   display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .pf-card .seta svg { width: 20px; height: 20px; }
   .pf-card .seta.sobe { background: #2ea44f; } .pf-card .seta.desce { background: #d33a3a; }
   .pf-card .cap { position: absolute; left: 0; top: 0; background: #ff7a3d; color: #fff; font-weight: 800; padding: 2px 7px 4px 5px; border-bottom-right-radius: 10px; }
   .pf-card .nm { flex: 1; } .pf-card .nm b { display: block; font-size: 16px; } .pf-card .nm span { color: var(--suave); font-weight: 600; }
@@ -1422,7 +1426,8 @@ function listaPerfil(e) {
       : `<span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`;
     const pts2 = j.vivo && j.bruto != null ? VIVO + pts : pts;
     return `<div class="pf-card">${cap ? '<span class="cap">C</span>' : ""}${foto(j)}
-      ${sobe ? '<span class="seta sobe">↑</span>' : desce ? '<span class="seta desce">↓</span>' : ""}
+      ${sobe ? `<span class="seta sobe" title="entrou no lugar do titular">${SETA_TROCA}</span>`
+        : desce ? `<span class="seta desce" title="saiu: o reserva entrou no lugar">${SETA_TROCA.replace("<svg", '<svg style="transform:rotate(180deg)"')}</span>` : ""}
       <div class="nm"><b class="link" data-jog="${j.id}">${esc(j.nome)}${j.id === e.luxo ? ' <span title="reserva de luxo">★</span>' : ""}</b>
         <span>${SIGLA_POS[j.pos] || j.pos}</span> <span style="font-weight:400">${escudo(j.time_id)} ${esc(sigClube(j))}</span></div>
       <div class="pt">${pts2}</div></div>`;

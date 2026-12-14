@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Servidor local do fantasy: interface web em http://localhost:8000
+Servidor local do fantasy: interface web em http://localhost:8000 (ou https, com --cert/--chave)
 
 Uso:
   python servidor.py
@@ -14,6 +14,7 @@ time, e a dos outros só aparece depois que o mercado da rodada fecha. Contas em
 Os dados ficam em cache e são recalculados quando um CSV muda: depois de rodar o coletor, basta atualizar a página.
 """
 import argparse
+import ssl
 import gzip
 import hashlib
 import hmac
@@ -996,7 +997,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", "no-store")
         if token:
-            self.send_header("Set-Cookie", f"sessao={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={60 * 60 * 24 * 180}")
+            seguro = "; Secure" if CONFIG.get("https") else ""   # com https, o cookie só viaja criptografado
+            self.send_header("Set-Cookie", f"sessao={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={60 * 60 * 24 * 180}{seguro}")
         else:
             self.send_header("Set-Cookie", "sessao=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
         self.end_headers()
@@ -1082,6 +1084,9 @@ def main():
                     help="abre o mercado da próxima rodada mesmo com uma rodada em andamento (para testar)")
     ap.add_argument("--times", help="arquivo dos times da Champions, para testes (as outras ligas: <nome>_<liga>.json)")
     ap.add_argument("--abrir", action="store_true", help="abre o navegador ao subir")
+    ap.add_argument("--cert", help="certificado HTTPS (ex.: o do \"tailscale cert\"); com ele o site vira https")
+    ap.add_argument("--chave", help="chave privada do certificado (--cert)")
+    ap.add_argument("--nome", help="nome do site no certificado, só para a mensagem de início (ex.: pc.tailnet.ts.net)")
     args = ap.parse_args()
 
     CONFIG["dados"] = Path(args.dados)
@@ -1096,7 +1101,15 @@ def main():
     threading.Thread(target=manter_cache_quente, daemon=True).start()   # já calcula as outras ligas e segue atualizando
 
     srv = ThreadingHTTPServer((args.host, args.porta), Handler)
-    url = f"http://{'localhost' if args.host == '127.0.0.1' else args.host}:{args.porta}"
+    if args.cert:
+        # HTTPS: o aperto de mão do TLS fica para a thread de cada conexão (do_handshake_on_connect=False),
+        # assim um aparelho lento ou um pedido em http puro não trava quem está aceitando as conexões
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.load_cert_chain(args.cert, args.chave)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
+        CONFIG["https"] = True
+    esquema = "https" if args.cert else "http"
+    url = f"{esquema}://{args.nome or ('localhost' if args.host == '127.0.0.1' else args.host)}:{args.porta}"
     print(f"Fantasy ({', '.join(v['nome'] for v in P.LIGAS.values())}) em {url}  (Ctrl+C para parar)", flush=True)
     if CONFIG["agora"]:
         print(f"Simulando a data {args.agora}; times em {C.ARQ_TIMES}", flush=True)

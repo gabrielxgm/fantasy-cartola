@@ -31,3 +31,6 @@ fonte_dados.txt
 dados_*/
 times_*.json
 usuarios_*.json
+
+# certificado HTTPS do Tailscale (chave privada): fica só neste PC
+certificados/
