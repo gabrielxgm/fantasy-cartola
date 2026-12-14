@@ -77,14 +77,17 @@ def proximos_jogos(dados, rodada):
     return jogos
 
 
-def escalacoes_da_rodada(dados, rodada):
+def escalacoes_da_rodada(dados, rodada, agora=None):
     """player_id -> {"situacao", "motivo", "confirmada"} dos times cujo jogo na rodada já tem escalação
     (provável ou confirmada) no escalacoes_provaveis.csv. Jogador do elenco fora da lista = "não relacionado".
-    Times sem escalação publicada não aparecem."""
+    Times sem escalação publicada não aparecem. Com `agora`, jogo que já começou também não aparece: a escalação
+    é informação de antes do jogo (e, com a rodada em andamento, ninguém a atualiza para a oficial)."""
     if not rodada:
         return {}
     times = {}
     for jg in rodada.jogos:
+        if agora and jg["data"] and P.data(jg["data"]) <= agora:
+            continue
         ev = dados.provaveis.get(jg["event_id"])
         if ev:
             times[int(jg["mandante_id"])] = times[int(jg["visitante_id"])] = ev
@@ -176,7 +179,9 @@ def pontos_time(dados, esc, numero):
       Se faltaram dois titulares da mesma posição e um é o capitão, o reserva entra no lugar do capitão.
     - Enquanto o jogo de alguém não terminou ("pendente"), nada é trocado envolvendo esse jogador.
     - Jogo em andamento com parcial (--so-ao-vivo): quem já entrou fica "parcial" e conta com os pontos do
-      momento; como no pendente, nenhuma troca envolvendo ele até a coleta trazer o jogo encerrado.
+      momento. Troca provisória: titular "nao_jogou" (inclusive jogo que a parcial já pegou encerrado, sem ele
+      em campo) é trocado pelo reserva da posição que está "parcial" com mais de 0 pontos no momento; se o
+      reserva cair para 0 ou menos, a troca desfaz. Reserva de luxo só com os jogos encerrados na coleta.
 
     Devolve (linhas, total). Cada linha é um dict com pid, papel ("titular"/"reserva"), pos,
     bruto (pontos do jogador ou None), situacao ("jogou"/"nao_jogou"/"pendente"/"parcial"),
@@ -188,6 +193,10 @@ def pontos_time(dados, esc, numero):
     pp = dados.parciais.get(numero, {})
     pendentes = {int(j[k]) for j in (r.jogos if r else []) if j["status"] in ("agendado", "ao vivo")
                  for k in ("mandante_id", "visitante_id")}
+    # times cujo jogo a parcial já pegou encerrado (a coleta ainda não trouxe o resultado oficial)
+    acabou_na_parcial = {int(j[k]) for j in (r.jogos if r else []) if j["status"] in ("agendado", "ao vivo")
+                         and (dados.ao_vivo.get(str(j["event_id"])) or {}).get("status") == "encerrado"
+                         for k in ("mandante_id", "visitante_id")}
 
     def linha(pid, papel):
         pid = int(pid)
@@ -196,7 +205,7 @@ def pontos_time(dados, esc, numero):
             sit = "jogou"
         elif pid in pp:
             return {"pid": pid, "papel": papel, "pos": j.posicao if j else "", "bruto": pp[pid], "situacao": "parcial"}
-        elif j and j.time_id in pendentes:
+        elif j and j.time_id in pendentes and j.time_id not in acabou_na_parcial:
             sit = "pendente"
         else:
             sit = "nao_jogou"
@@ -208,8 +217,8 @@ def pontos_time(dados, esc, numero):
     reservas = [linha(pid, "reserva") for pid in (esc.get("reservas") or {}).values()]
 
     for rv in reservas:
-        # reserva só entra se jogou e fez mais de 0 pontos
-        if rv["situacao"] != "jogou" or (rv["bruto"] or 0) <= 0:
+        # reserva só entra se jogou e fez mais de 0 pontos (com parcial: se está com mais de 0 agora)
+        if rv["situacao"] not in ("jogou", "parcial") or (rv["bruto"] or 0) <= 0:
             continue
         da_pos = [t for t in titulares if t["pos"] == rv["pos"]]
         # se faltou mais de um da posição, o reserva entra primeiro no lugar do capitão (e herda o ×1,5)
@@ -217,7 +226,7 @@ def pontos_time(dados, esc, numero):
         ausente = next((t for t in ausentes if t["pid"] == capitao), ausentes[0] if ausentes else None)
         if ausente:
             ausente["substituido_por"], rv["entrou_no_lugar_de"] = rv["pid"], ausente["pid"]
-        elif rv["pid"] == luxo and da_pos and all(t["situacao"] == "jogou" for t in da_pos):
+        elif rv["situacao"] == "jogou" and rv["pid"] == luxo and da_pos and all(t["situacao"] == "jogou" for t in da_pos):
             candidatos = [t for t in da_pos if "substituido_por" not in t]
             pior = min(candidatos, key=lambda t: t["bruto"]) if candidatos else None
             if pior and rv["bruto"] > pior["bruto"]:

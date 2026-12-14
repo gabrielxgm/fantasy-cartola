@@ -137,14 +137,20 @@
   .fig-x { right: 3px; background: rgba(0,0,0,.55); color: #fff; font-size: 10px; }
   span.fig-c, span.fig-luxo { cursor: default; }
   .fig.contorno { border-radius: 12px; box-shadow: 0 0 0 3px var(--cor-status); }
-  .fig-selo { position: absolute; bottom: 3px; left: 4px; font-weight: 800; font-size: 15px; }
+  /* seta de troca do banco: bolinha no canto superior direito do card, com seta grossa (svg) */
+  .fig-selo { position: absolute; top: -9px; right: -9px; z-index: 3; width: 28px; height: 28px; border-radius: 50%;
+              display: grid; place-items: center; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .fig-selo svg { width: 20px; height: 20px; }
   /* escudo do clube no canto inferior direito da foto, como no SofaScore: solto, com sombra, passando da borda */
   .fig-clube { position: absolute; bottom: 0; right: 10%; width: 26%; aspect-ratio: 1; object-fit: contain; z-index: 1;
                filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
   .foto-esc { position: relative; flex: none; display: inline-block; }
   .foto-esc .mini-escudo { position: absolute; right: -4px; bottom: -2px; width: 36%; aspect-ratio: 1; object-fit: contain;
                            filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
-  .fig-selo.entra { color: var(--verde); } .fig-selo.sai { color: var(--vermelho); }
+  .vg-cards { display: flex; justify-content: space-around; gap: 10px; margin-top: 8px; }
+  .vg-card { display: flex; flex-direction: column; align-items: center; }
+  .vg-card h4 { margin: 0 0 8px; }
+  .fig-selo.entra { background: #2ea44f; } .fig-selo.sai { background: #d33a3a; }
   .fig.vazia { cursor: pointer; }
   .fig.vazia .fig-topo { background: rgba(0,0,0,.35); border: 2px dashed rgba(255,255,255,.35); border-bottom: 0; align-items: center; }
   .fig.vazia .fig-nome { background: rgba(0,0,0,.5); }
@@ -354,7 +360,7 @@
   .pf-card .nm { flex: 1; } .pf-card .nm b { display: block; font-size: 16px; } .pf-card .nm span { color: var(--suave); font-weight: 600; }
   .pf-card .pt { text-align: right; font-size: 20px; font-weight: 700; }
   .pf-card .pt s { color: var(--suave); }
-  .pf-card .mult, .fig-val .mult, .na-rodada .mult { background: #2ea44f; color: #fff; font-size: 11px; padding: 1px 4px; border-radius: 3px; margin: 0 4px; vertical-align: middle; }
+  .pf-card .mult, .fig-val .mult, .na-rodada .mult, .vg-val .mult { background: #2ea44f; color: #fff; font-size: 11px; padding: 1px 4px; border-radius: 3px; margin: 0 4px; vertical-align: middle; }
   /* capitão no card do campo: pontos ×1,5 total, numa linha só */
   .fig-val.cap-conta { font-size: 11px; white-space: nowrap; letter-spacing: -.2px; }
   .fig-val.cap-conta .mult { font-size: 9.5px; padding: 0 3px; margin: 0 2px; }
@@ -809,6 +815,8 @@ function statusSilhueta(j) {
   return statusCartola(j);
 }
 
+// seta grossa das trocas do banco (para cima; para baixo, girada)
+const SETA_TROCA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 11l7-7 7 7" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function cardCheio(j, o) {
   // o: {papel, editavel, info (pontuação vinda do servidor, quando o mercado está fechado)}
   // com pontuação, quem pontua ×1,5 vem do servidor: pode ser o reserva que herdou o capitão
@@ -824,8 +832,8 @@ function cardCheio(j, o) {
     if (i.situacao === "pendente") valor = '<span class="suave">--</span>';
     else if (i.bruto == null) valor = '<span class="suave">–</span>';
     else valor = conta ? (cap ? ptsCapitao(i.bruto, i.pontos) : n2(i.pontos)) : `<span class="suave">${n2(i.bruto)}</span>`;
-    if (i.substituido_por) { selo = '<span class="fig-selo sai" title="saiu: o reserva entrou no lugar">↓</span>'; classes.push("saiu"); }
-    if (i.entrou_no_lugar_de) selo = '<span class="fig-selo entra" title="entrou no lugar do titular">↑</span>';
+    if (i.substituido_por) { selo = '<span class="fig-selo sai" title="saiu: o reserva entrou no lugar">' + SETA_TROCA.replace("<svg", '<svg style="transform:rotate(180deg)"') + '</span>'; classes.push("saiu"); }
+    if (i.entrou_no_lugar_de) selo = '<span class="fig-selo entra" title="entrou no lugar do titular">' + SETA_TROCA + '</span>';
     if (o.papel === "reserva" && !i.entrou_no_lugar_de) classes.push("saiu");
   } else {
     valor = cs(j.preco);
@@ -844,10 +852,10 @@ function cardCheio(j, o) {
   return `<div class="fig ${classes.join(" ")}" ${sil ? `style="--cor-status:${COR_STATUS[sil][0]}"` : ""} ${dica ? `title="${dica}"` : ""}>
     <div class="fig-topo link" data-jog="${j.id}">
       <img class="fig-escudo" src="/img/clube/${j.time_id}" alt="" onerror="this.remove()">
-      ${foto(j)}${selo}
+      ${foto(j)}
       ${j.time_id ? `<img class="fig-clube" src="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}
     </div>
-    ${botaoC}${botaoLuxo}${tirar}
+    ${botaoC}${botaoLuxo}${tirar}${selo}
     <div class="fig-nome link" data-jog="${j.id}" title="${esc(j.nome)} · ${esc(j.time)}">${esc(nomeCurto(j.nome))}</div>
     <div class="fig-val${cap && i && i.bruto != null ? " cap-conta" : ""}">${valor}</div>
   </div>`;
@@ -879,10 +887,15 @@ function desenhar() {
   const infoTit = new Map((esc_?.jogadores || []).map(j => [j.id, j]));
   const infoRes = new Map((esc_?.banco || []).map(j => [j.id, j]));
 
+  // com a pontuação da rodada, como no Cartola: o reserva que entrou fica no lugar do titular no campo,
+  // e o titular que saiu vai para o banco (cada um com a sua seta)
   const vagasDe = pos => [...Array(vagas[pos])].map((_, i) => {
     const j = g[pos][i];
-    return j ? cardCheio(j, {papel: "titular", editavel, info: mostrandoPontos ? infoTit.get(j.id) : null})
-             : cardVazio(pos, "titular");
+    if (!j) return cardVazio(pos, "titular");
+    const info = mostrandoPontos ? infoTit.get(j.id) : null;
+    const entrou = info?.substituido_por && S.porId.get(info.substituido_por);
+    return entrou ? cardCheio(entrou, {papel: "reserva", editavel, info: infoRes.get(entrou.id)})
+                  : cardCheio(j, {papel: "titular", editavel, info});
   });
   const L = vagasDe("L"), Z = vagasDe("Z");
   const defesa = L.length === 2 ? [L[0], ...Z, L[1]] : [...L, ...Z];
@@ -894,8 +907,11 @@ function desenhar() {
   $("#banco").innerHTML = POS_BANCO.map(pos => {
     if (!vagas[pos]) return `<div class="escudo-banco off" title="sem ${esc(S.estado.posicoes[pos].toLowerCase())} nessa formação"><span>${SIGLA_POS[pos]}</span></div>`;
     const j = S.reservas[pos] && S.porId.get(S.reservas[pos]);
-    return j ? cardCheio(j, {papel: "reserva", editavel, info: mostrandoPontos ? infoRes.get(j.id) : null})
-             : cardVazio(pos, "reserva");
+    if (!j) return cardVazio(pos, "reserva");
+    const info = mostrandoPontos ? infoRes.get(j.id) : null;
+    const saiu = info?.entrou_no_lugar_de && S.porId.get(info.entrou_no_lugar_de);
+    return saiu ? cardCheio(saiu, {papel: "titular", editavel, info: infoTit.get(saiu.id)})
+                : cardCheio(j, {papel: "reserva", editavel, info});
   }).join("");
 
   const patrimonio = S.time?.patrimonio ?? S.estado.patrimonio_inicial;
@@ -1149,7 +1165,7 @@ function blocoNaRodada(j) {
   const lista = r.scouts.length ? `<div class="nr-lista">${r.scouts.map(s => `<div class="nr-sc">
       <span class="nr-sig ${s.pontos >= 0 ? "pos" : "neg"}">${s.sigla}</span><span class="nr-desc">${esc(s.descricao)}${qtd(s)}</span>
       <span class="nr-val ${corPts(s.pontos)}">${sinal(s.pontos)}</span></div>`).join("")}</div>`
-    : j.pos === "T" ? `<div class="suave" style="margin-top:8px">Soma dos jogadores do time ÷ 11${r.resultado === "vitória" ? " + 1 pela vitória" : ""} (${esc(r.resultado)})</div>`
+    : j.pos === "T" ? ""
     : `<div class="suave" style="margin-top:8px">Sem scouts até agora.</div>`;
   return `<div class="na-rodada"><div class="nr-cab">${titulo}
       <div style="text-align:right">${r.vivo ? VIVO : ""}${total}${varRodada(r)}</div></div>
@@ -1400,7 +1416,7 @@ function listaPerfil(e) {
   const card = (j, conta) => {
     const cap = !!j.capitao;
     const sobe = j.entrou_no_lugar_de, desce = j.substituido_por;
-    const pts = j.bruto == null ? '<span class="suave" style="font-size:14px">' + (j.situacao === "pendente" ? "aguardando" : "não jogou") + "</span>"
+    const pts = j.bruto == null ? '<span class="suave" style="font-size:14px">' + (j.situacao === "pendente" ? "--" : "não jogou") + "</span>"
       : !conta ? `<s>${n2(j.bruto)}</s>`
       : cap ? `<span class="suave">${n2(j.bruto)}</span><span class="mult">×${String(S.estado.mult_capitao).replace(".", ",")}</span><span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`
       : `<span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`;
@@ -1518,6 +1534,17 @@ async function carregarVisao() {
     const vazio = v.provaveis_publicadas ? '<p class="pos">Todos os seus escalados estão como prováveis.</p>'
       : `<p class="suave">As escalações prováveis desta rodada ainda não foram publicadas (fonte: ${FONTE_DADOS}).</p>`;
     cAlertas = `<div class="card"><h3>Alertas da escalação</h3>${linhas || vazio}</div>`;
+  }
+  // rodada em andamento: no lugar dos alertas, capitão, maior e menor pontuador do meu time
+  const md = v.meu_destaque;
+  if (md && r?.status === "em andamento") {
+    // os mesmos cards do campo da escalação (foto, nome e pontos; o capitão com o ×1,5)
+    const card = (titulo, x) => `<div class="vg-card"><h4>${titulo}</h4>${x
+      ? cardCheio(x, {papel: "titular", editavel: false,
+          info: {...x, capitao: x.id === md.capitao?.id, substituido_por: null, entrou_no_lugar_de: null}})
+      : '<p class="suave">-</p>'}</div>`;
+    cAlertas = `<div class="card"><h3>Seu time na rodada ${r.numero}</h3><div class="vg-cards">
+      ${card("Capitão", md.capitao)}${card("Maior pontuador", md.maior)}${card("Menor pontuador", md.menor)}</div></div>`;
   }
 
   // ranking

@@ -502,7 +502,7 @@ def api_mercado(dados, q):
     # "Últ." = pontos na última rodada encerrada (None se não jogou nela), não no último jogo dele
     pts_ultima = dados.pontos_rodada.get(ultima.numero, {}) if ultima else {}
     idx = por_jogador(dados)
-    escalacoes = C.escalacoes_da_rodada(dados, r) if r and r.status != "encerrada" else {}
+    escalacoes = C.escalacoes_da_rodada(dados, r, CONFIG["agora"] or datetime.now()) if r and r.status != "encerrada" else {}
     lista = []
     for j in dados.jogadores.values():
         atu = sorted(idx.get(j.player_id, []), key=lambda a: a.rodada)
@@ -675,7 +675,7 @@ def na_rodada(dados, j):
     if not jogo:
         situacao = "sem jogo na rodada"
     elif jogo["status"] in ("agendado", "ao vivo"):
-        situacao = "aguardando o jogo" if jogo["event_id"] not in dados.ao_vivo else "ainda não entrou em campo"
+        situacao = "aguardando o jogo" if jogo["event_id"] not in dados.ao_vivo else "sem scouts"
     else:
         situacao = "não entrou em campo"
     return {**base, "pontos": None, "situacao": situacao}
@@ -799,10 +799,26 @@ def api_visao(dados, q):
                 "custo": round(sum(dados.precos[r.numero].get(i, 0) for i in esc["jogadores"]), 2),
                 "salva_em": esc.get("salva_em")},
         }
+        # rodada em andamento: capitão, maior e menor pontuador do meu time (quem conta, já com as trocas do banco;
+        # pelos pontos que contam, com o ×1,5 do capitão)
+        if esc and r.status == "em andamento":
+            linhas, _ = C.pontos_time(dados, esc, r.numero)
+            def item_rodada(l):
+                return {**info_jogador(dados, dados.jogadores[l["pid"]]), "bruto": l["bruto"], "pontos": l["pontos"],
+                        "situacao": l["situacao"],
+                        "vivo": l["situacao"] == "parcial" and jogador_rolando(dados, l["pid"], r.numero)}
+            contam = [l for l in linhas if (l["papel"] == "titular" and "substituido_por" not in l) or "entrou_no_lugar_de" in l]
+            pontuaram = [l for l in contam if l["bruto"] is not None and not P.eh_tecnico(l["pid"])]
+            cap = next((l for l in linhas if l["capitao"]), None)
+            resp["meu_destaque"] = {
+                "capitao": item_rodada(cap) if cap else None,
+                "maior": item_rodada(max(pontuaram, key=lambda l: l["pontos"])) if pontuaram else None,
+                "menor": item_rodada(min(pontuaram, key=lambda l: l["pontos"])) if pontuaram else None,
+            }
         # alertas: quem da minha escalação não deve jogar (situação na escalação publicada, lesão, time sem jogo)
         if esc and r.status in ("aberta", "em andamento"):
             prox = C.proximos_jogos(dados, r)
-            situacoes = C.escalacoes_da_rodada(dados, r)
+            situacoes = C.escalacoes_da_rodada(dados, r, CONFIG["agora"] or datetime.now())
             resp["provaveis_publicadas"] = bool(situacoes)
             reservas = {pid: pos for pos, pid in (esc.get("reservas") or {}).items()}
             for pid in list(esc["jogadores"]) + list(reservas):
