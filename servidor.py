@@ -358,14 +358,13 @@ def cadastrar(corpo, ip=None):
     nome_time = (corpo.get("time") or "").strip()
     if not re.fullmatch(r"[\w.-]{3,20}", usuario):
         raise ValueError("Usuário: de 3 a 20 letras, números, ponto, traço ou sublinhado.")
-    if len(senha) < 6:
-        raise ValueError("A senha precisa ter pelo menos 6 caracteres.")
+    validar_senha(senha)
     if not 2 <= len(nome_time) <= 30:
         raise ValueError("Dê um nome ao time (de 2 a 30 caracteres).")
     clube = int(corpo["clube"]) if corpo.get("clube") else None
     login = dono_tailscale(ip) if CONFIG["tailscale"] and ip else None
     if CONFIG["tailscale"] and not login:
-        raise ValueError("Não consegui identificar seu aparelho no Tailscale. Entre pelo endereço 100.x com o Tailscale ligado.")
+        raise ValueError("Não consegui identificar seu aparelho no Tailscale. Ligue o Tailscale neste aparelho e abra o site de novo.")
     with TRAVA:
         us, times = ler_usuarios(), C.ler_times()
         ja = conta_do_dono(us, login)
@@ -401,6 +400,57 @@ def entrar(corpo, ip=None):
         # conta criada antes da trava do Tailscale: fica com o dono do primeiro aparelho que entrar nela
         if login and not u.get("tailscale") and not conta_do_dono(us, login):
             u["tailscale"] = login
+        token = nova_sessao(u)
+        salvar_usuarios(us)
+    return u, token
+
+
+def validar_senha(senha):
+    if len(senha) < 6:
+        raise ValueError("A senha precisa ter pelo menos 6 caracteres.")
+
+
+def definir_senha(u, senha):
+    u["sal"] = secrets.token_hex(16)
+    u["hash"] = hash_senha(senha, u["sal"])
+
+
+def trocar_senha(token, corpo):
+    """Perfil: troca a senha de quem está na conta (pede a atual). Os outros aparelhos saem da conta."""
+    nova = corpo.get("nova") or ""
+    validar_senha(nova)
+    errada = False
+    with TRAVA:
+        us = ler_usuarios()
+        h = hash_token(token or "")
+        u = next((u for u in us.values() if h in u.get("sessoes", [])), None)
+        if not u:
+            raise ValueError("Entre na sua conta.")
+        if not hmac.compare_digest(u["hash"], hash_senha(corpo.get("atual") or "", u["sal"])):
+            errada = True
+        else:
+            definir_senha(u, nova)
+            u["sessoes"] = [h]          # fica só esta sessão
+            salvar_usuarios(us)
+    if errada:
+        time.sleep(1)                   # fora da trava: não segura os outros pedidos
+        raise ValueError("A senha atual está errada.")
+
+
+def redefinir_senha(corpo, ip=None):
+    """Esqueci a senha: só pelo aparelho do dono da conta (mesmo login do Tailscale guardado no cadastro).
+    Troca a senha, tira a conta de todos os aparelhos e já entra neste."""
+    nova = corpo.get("senha") or ""
+    validar_senha(nova)
+    login = dono_tailscale(ip) if CONFIG["tailscale"] and ip else None
+    with TRAVA:
+        us = ler_usuarios()
+        u = us.get(chave_usuario(corpo.get("usuario")))
+        if not login or not u or u.get("tailscale") != login:
+            raise ValueError("Só dá para redefinir a senha por um aparelho do dono da conta (o mesmo login do Tailscale). "
+                             "Se não der, peça ao dono do site.")
+        definir_senha(u, nova)
+        u["sessoes"] = []
         token = nova_sessao(u)
         salvar_usuarios(us)
     return u, token
@@ -1012,7 +1062,8 @@ class Handler(BaseHTTPRequestHandler):
             liga = liga_do_pedido({k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()})
         except ValueError as e:
             return self._json({"erro": str(e)}, 400)
-        if caminho not in ("/api/escalar", "/api/cadastro", "/api/entrar", "/api/sair", "/api/clube", "/api/nome-time"):
+        if caminho not in ("/api/escalar", "/api/cadastro", "/api/entrar", "/api/sair", "/api/clube", "/api/nome-time",
+                           "/api/trocar-senha", "/api/redefinir-senha"):
             return self._json({"erro": "não encontrado"}, 404)
         try:
             tamanho = int(self.headers.get("Content-Length") or 0)
@@ -1028,6 +1079,12 @@ class Handler(BaseHTTPRequestHandler):
             if caminho == "/api/sair":
                 sair(self._token())
                 return self._json_sessao({"ok": True}, None)
+            if caminho == "/api/redefinir-senha":
+                u, token = redefinir_senha(corpo, self._origem())
+                return self._json_sessao({"usuario": u["usuario"], "time": u["time"]}, token)
+            if caminho == "/api/trocar-senha":
+                trocar_senha(self._token(), corpo)
+                return self._json({"ok": True})
             # /api/escalar, /api/clube e /api/nome-time: só o dono, e sempre no time dele (o nome mandado pela página é ignorado)
             u = usuario_da_sessao(self._token())
             if not u:

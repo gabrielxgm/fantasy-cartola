@@ -337,8 +337,12 @@
   .pf-renome input { font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--borda);
                      background: var(--painel2); color: var(--texto); width: min(260px, 70vw); }
   .pf-renome .btn-ok { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--destaque); color: #1a1a1a; font: inherit; font-weight: 700; cursor: pointer; }
-  .pf-renome #pf-nome-msg { flex-basis: 100%; text-align: center; font-size: 13px; }
-  .pf-renome #pf-nome-msg.neg { color: var(--vermelho); }
+  .pf-renome #pf-nome-msg, .pf-renome #pf-senha-msg { flex-basis: 100%; text-align: center; font-size: 13px; }
+  .pf-renome #pf-nome-msg.neg, .pf-renome #pf-senha-msg.neg { color: var(--vermelho); }
+  .pf-renome #pf-senha-msg.pos { color: var(--verde); }
+  #pf-senha { flex-basis: 100%; }
+  .login-link { background: none; border: 0; color: var(--suave); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+  .login-link[hidden], #lg-confirma[hidden], #lg-esqueci-info[hidden] { display: none; }
   .pf-conta { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 6px; }
   .pf-nums { display: flex; justify-content: space-around; margin: 18px auto 0; max-width: 620px; }
   .pf-nums small { display: block; color: var(--suave); letter-spacing: .5px; }
@@ -517,14 +521,17 @@
       <button type="button" data-modo="cadastro">Criar conta</button>
     </div>
     <label>Usuário<input id="lg-usuario" name="username" autocomplete="username" required></label>
-    <label>Senha<input id="lg-senha" name="password" type="password" autocomplete="current-password" required></label>
+    <label><span id="lg-senha-rotulo">Senha</span><input id="lg-senha" name="password" type="password" autocomplete="current-password" required></label>
+    <label id="lg-confirma" hidden>Confirme a senha<input id="lg-senha2" type="password" autocomplete="new-password"></label>
     <div id="lg-extra" hidden>
-      <label>Confirme a senha<input id="lg-senha2" type="password" autocomplete="new-password"></label>
       <label>Nome do time<input id="lg-time" maxlength="30"></label>
       <label>Clube do coração<select id="lg-clube"><option value="">-</option></select></label>
       <p class="suave" style="font-size:12px;margin:4px 0 0">Uma conta (e um time) por pessoa, valendo para todos os seus aparelhos no Tailscale. Sua escalação só aparece para os outros depois que o mercado da rodada fecha.</p>
     </div>
+    <p class="suave" id="lg-esqueci-info" hidden style="font-size:12px;margin:4px 0 0">Funciona só num aparelho seu, com o
+      mesmo login do Tailscale da conta. Os outros aparelhos saem da conta.</p>
     <button type="submit" id="lg-botao" class="login-botao">Entrar</button>
+    <button type="button" class="login-link" id="lg-esqueci" hidden>Esqueci a senha</button>
     <div class="msg" id="lg-msg"></div>
   </form>
 </div>
@@ -743,6 +750,7 @@ async function iniciar() {
     if (S.eu.conta_deste_aparelho) {   // aparelho de quem já tem conta: só entrar
       $("#lg-usuario").value = S.eu.conta_deste_aparelho;
       $('[data-modo="cadastro"]').hidden = true;
+      $("#lg-esqueci").hidden = false;   // "esqueci a senha" só no aparelho de quem tem conta
       $("#lg-senha").focus();
     } else $("#lg-usuario").focus();
     return;
@@ -1391,6 +1399,13 @@ async function carregarPerfil(rodada, outro) {
         <span class="suave">Usuário:</span> <b>${esc(S.eu.usuario)}</b>
         <label title="O escudo desse clube aparece no seu perfil e ao lado do nome do time no ranking">Clube do coração
           <select id="pf-clube">${S.opClubes.replace(`value="${p.clube}"`, `value="${p.clube}" selected`)}</select></label></div>
+        <button class="mini" id="pf-senha-abrir">Trocar a senha</button>
+        <div class="pf-renome" id="pf-senha" hidden>
+          <input id="pf-senha-atual" type="password" autocomplete="current-password" placeholder="Senha atual" aria-label="Senha atual">
+          <input id="pf-senha-nova" type="password" autocomplete="new-password" placeholder="Nova senha" aria-label="Nova senha">
+          <input id="pf-senha-nova2" type="password" autocomplete="new-password" placeholder="Confirme a nova" aria-label="Confirme a nova senha">
+          <button class="btn-ok" id="pf-senha-ok">Salvar</button><button class="mini" id="pf-senha-cancelar">Cancelar</button>
+          <div class="suave" id="pf-senha-msg"></div></div>
         <button class="btn-sair" id="lg-sair">Sair da conta</button>` : ""}
       ${S.perfilNome && S.perfilNome !== S.eu?.time ? `<button class="mini" data-pfmeu>ver o meu perfil</button>` : ""}
       <div class="pf-nums">
@@ -1776,21 +1791,34 @@ let modoLogin = "entrar";
 document.querySelectorAll("[data-modo]").forEach(b => b.addEventListener("click", () => {
   modoLogin = b.dataset.modo;
   document.querySelectorAll("[data-modo]").forEach(x => x.classList.toggle("ativo", x === b));
-  $("#lg-extra").hidden = modoLogin !== "cadastro";
-  $("#lg-botao").textContent = modoLogin === "cadastro" ? "Criar conta" : "Entrar";
-  $("#lg-senha").autocomplete = modoLogin === "cadastro" ? "new-password" : "current-password";
-  $("#lg-msg").className = "msg";
+  modoTela();
 }));
+// modos da tela de login: entrar, cadastro e esqueci (redefinir a senha pelo aparelho do dono)
+function modoTela() {
+  const novaSenha = modoLogin !== "entrar";
+  $("#lg-extra").hidden = modoLogin !== "cadastro";
+  $("#lg-confirma").hidden = !novaSenha;
+  $("#lg-esqueci-info").hidden = modoLogin !== "esqueci";
+  $("#lg-senha-rotulo").textContent = modoLogin === "esqueci" ? "Nova senha" : "Senha";
+  $("#lg-botao").textContent = {cadastro: "Criar conta", esqueci: "Redefinir a senha"}[modoLogin] || "Entrar";
+  $("#lg-esqueci").textContent = modoLogin === "esqueci" ? "Voltar" : "Esqueci a senha";
+  $("#lg-senha").autocomplete = novaSenha ? "new-password" : "current-password";
+  $("#lg-msg").className = "msg";
+}
+$("#lg-esqueci").addEventListener("click", () => {
+  modoLogin = modoLogin === "esqueci" ? "entrar" : "esqueci";
+  modoTela();
+});
 $("#form-login").addEventListener("submit", async ev => {
   ev.preventDefault();
   const m = $("#lg-msg");
   const corpo = {usuario: $("#lg-usuario").value.trim(), senha: $("#lg-senha").value,
                  time: $("#lg-time").value.trim(), clube: $("#lg-clube").value || null};
-  if (modoLogin === "cadastro" && corpo.senha !== $("#lg-senha2").value) {
+  if (modoLogin !== "entrar" && corpo.senha !== $("#lg-senha2").value) {
     m.className = "msg erro"; m.textContent = "As senhas não batem."; return;
   }
   try {
-    await api("/api/" + modoLogin, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+    await api("/api/" + ({esqueci: "redefinir-senha"}[modoLogin] || modoLogin), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
     location.reload();
   } catch (e) { m.className = "msg erro"; m.textContent = e.message; }
 });
@@ -1801,6 +1829,23 @@ document.addEventListener("click", async e => {
     const abrir = id === "pf-renomear";
     $("#pf-renome").hidden = !abrir; $("#pf-nome").hidden = abrir;
     if (abrir) { const i = $("#pf-nome-novo"); i.value = S.eu.time; i.focus(); i.select(); }
+  } else if (id === "pf-senha-abrir" || id === "pf-senha-cancelar") {
+    const abrir = id === "pf-senha-abrir";
+    $("#pf-senha").hidden = !abrir;
+    for (const c of ["#pf-senha-atual", "#pf-senha-nova", "#pf-senha-nova2"]) $(c).value = "";
+    $("#pf-senha-msg").textContent = "";
+    if (abrir) $("#pf-senha-atual").focus();
+  } else if (id === "pf-senha-ok") {
+    const msg = $("#pf-senha-msg"), nova = $("#pf-senha-nova").value;
+    if (nova !== $("#pf-senha-nova2").value) { msg.className = "neg"; msg.textContent = "As senhas novas não batem."; return; }
+    e.target.disabled = true; msg.className = "suave"; msg.textContent = "Salvando…";
+    try {
+      await api("/api/trocar-senha", {method: "POST", headers: {"Content-Type": "application/json"},
+                                      body: JSON.stringify({atual: $("#pf-senha-atual").value, nova})});
+      for (const c of ["#pf-senha-atual", "#pf-senha-nova", "#pf-senha-nova2"]) $(c).value = "";
+      msg.className = "pos"; msg.textContent = "Senha trocada. Os outros aparelhos saíram da conta.";
+    } catch (err) { msg.className = "neg"; msg.textContent = err.message; }
+    e.target.disabled = false;
   } else if (id === "pf-nome-ok") {
     const msg = $("#pf-nome-msg"), novo = $("#pf-nome-novo").value.trim();
     if (novo === S.eu.time) { $("#pf-renome").hidden = true; $("#pf-nome").hidden = false; return; }
