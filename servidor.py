@@ -654,9 +654,15 @@ def api_perfil(dados, q):
         outros = [t for t in times.values() if C.escalacao_na_rodada(t, alvo.numero)]
         pts = [pontos(t, alvo) for t in outros]
         pat = [C.patrimonio(dados, t, alvo.numero + 1) for t in outros]
+        # comparação com a rodada anterior: pontos da rodada jogada antes desta (se teve escalação) e o
+        # patrimônio antes desta rodada (a diferença é o que o time valorizou nela)
+        antes = [r for r in jogadas if r.numero < alvo.numero]
+        pts_antes = pontos(time, antes[-1]) if antes else None
         resp["resumo"] = {"rodada": alvo.numero, "status": alvo.status, "pontos": pontos(time, alvo),
                           "media_pontos": round(mean(pts), 2), "patrimonio": C.patrimonio(dados, time, alvo.numero + 1),
-                          "media_patrimonio": round(mean(pat), 2), "n_times": len(outros)}
+                          "media_patrimonio": round(mean(pat), 2), "n_times": len(outros),
+                          "pontos_anterior": pts_antes, "rodada_anterior": antes[-1].numero if antes else None,
+                          "patrimonio_antes": C.patrimonio(dados, time, alvo.numero)}
     return resp
 
 
@@ -888,7 +894,6 @@ def api_visao(dados, q):
                     texto = {"reserva": "no banco", "dúvida": "dúvida", "fora": "fora"}.get(s["situacao"], s["situacao"])
                     if s["motivo"]:
                         texto += f": {s['motivo']}"
-                    texto += " (confirmado)" if s["confirmada"] else " (provável)"
                 elif j.lesionado:
                     status, texto = "lesionado", "lesionado"
                 else:

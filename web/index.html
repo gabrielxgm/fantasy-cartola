@@ -378,12 +378,18 @@
   .rs .bloco small { display: block; color: var(--suave); letter-spacing: .5px; margin-top: 6px; }
   .rs .grande { font-size: 44px; font-weight: 800; color: #ff7a3d; line-height: 1.05; }
   .rs .medio { font-size: 26px; font-weight: 700; }
+  .rs .difer { font-size: 18px; font-weight: 700; margin-left: 10px; vertical-align: middle; }
   .rs .dest { text-align: center; padding: 18px 0; border-bottom: 1px solid var(--painel2); }
   .rs .dest .foto { width: 96px; height: 96px; margin: 8px auto; font-size: 26px; }
   .rs .dest .nmg { font-size: 26px; font-weight: 800; text-transform: uppercase; }
   .rs .troca { display: flex; align-items: center; justify-content: space-around; padding: 14px 0; border-bottom: 1px solid var(--painel2); text-align: center; }
   .rs .troca .foto { width: 64px; height: 64px; margin: 0 auto 6px; }
   .rs .troca b { display: block; font-size: 18px; }
+  /* foto com a mesma bolinha de seta do campo (canto inferior direito) */
+  .rs .troca .rs-foto { position: relative; width: 64px; margin: 0 auto 6px; }
+  .rs .troca .rs-foto .foto { margin: 0; }
+  .rs .mult { background: #2ea44f; color: #fff; font-size: 14px; padding: 2px 6px; border-radius: 4px; margin: 0 8px; vertical-align: middle; }
+  .rs .grande .suave { font-size: 28px; }
   .cab-jog { display: flex; gap: 16px; align-items: center; }
   .cab-jog .foto { width: 84px; height: 84px; font-size: 24px; margin: 0; }
   .cab-jog h2 { margin: 0 0 4px; font-size: 22px; }
@@ -775,6 +781,27 @@ async function iniciar() {
   await carregarTime();
   montarRodadas(); montarRegras(); montarSelRodada();
   carregarVisao();
+  resumoAoReabrir();
+}
+
+// mercado reaberto: na primeira visita depois do fim de uma rodada, abre sozinho o resumo dela
+// (o mesmo do botão do Perfil). Uma vez por rodada e por liga, neste aparelho
+async function resumoAoReabrir() {
+  const aberta = S.estado.rodadas.some(r => r.status === "aberta");
+  const ultima = S.estado.rodadas.filter(r => r.status === "encerrada").at(-1);
+  if (!aberta || !ultima || !S.eu?.time) return;
+  const chave = "resumo_visto_" + LIGA;
+  if (+localStorage.getItem(chave) >= ultima.numero) return;
+  localStorage.setItem(chave, ultima.numero);
+  try {
+    const nome = encodeURIComponent(S.eu.time);
+    const p = await api(`/api/perfil?nome=${nome}&rodada=${ultima.numero}`);
+    if (!p.resumo) return;                      // sem escalação nessa rodada: nada a resumir
+    const t = await api(`/api/time?nome=${nome}&rodada=${ultima.numero}`);
+    if (document.querySelector(".modal-fundo.aberto")) return;   // já abriu outra coisa por cima
+    S.perfil = p; S.perfilTime = t;
+    abrirResumoRodada();
+  } catch (e) { /* sem resumo: segue a página normal */ }
 }
 
 async function carregarTime() {
@@ -1455,17 +1482,29 @@ function abrirResumoRodada() {
   const p = S.perfil, r = p.resumo, e = S.perfilTime?.escalacao;
   if (!r || !e) return;
   const contam = [...e.jogadores.filter(j => !j.substituido_por), ...e.banco.filter(b => b.entrou_no_lugar_de)].filter(j => j.bruto != null);
-  const ord = contam.slice().sort((a, b) => b.bruto - a.bruto);
+  // pelos pontos que contam (o capitão com o ×1,5), como na visão geral
+  const ord = contam.slice().sort((a, b) => b.pontos - a.pontos);
   const maior = ord[0], menor = ord[ord.length - 1];
+  // capitão que contou (pode ser o reserva que herdou); se ninguém herdou, o titular, mesmo sem ter jogado
+  const capitao = contam.find(j => j.capitao) || e.jogadores.find(j => j.capitao);
   const destaque = (tit, j, ic) => j ? `<div class="dest"><h2>${tit}</h2>${foto(j)}<div class="nmg">${ic} ${esc(j.nome)}</div>
       <div><b>${SIGLA_POS[j.pos]}</b> ${escudo(j.time_id)} ${esc(sigClube(j))}</div>
-      <div class="grande" style="color:var(${j.bruto > 0 ? "--verde" : j.bruto < 0 ? "--vermelho" : "--suave"})">${n2(j.bruto)}</div></div>` : "";
+      <div class="grande" style="color:var(${j.bruto == null ? "--suave" : j.pontos > 0 ? "--verde" : j.pontos < 0 ? "--vermelho" : "--suave"})">${j.bruto == null ? "-"
+        : j.capitao ? ptsCapitao(j.bruto, j.pontos) : n2(j.pontos)}</div></div>` : "";
   const trocas = e.jogadores.filter(j => j.substituido_por).map(s => {
     const en = e.banco.find(b => b.id === s.substituido_por);
-    const lado = (j, seta) => `<div>${foto(j)}<b>${seta} ${esc(j.nome)}</b><span class="suave">${SIGLA_POS[j.pos]} ${esc(sigClube(j))}</span>
+    const lado = (j, selo) => `<div><div class="rs-foto">${foto(j)}${selo}</div><b>${esc(j.nome)}</b><span class="suave">${SIGLA_POS[j.pos]} ${esc(sigClube(j))}</span>
       <div class="medio ${corPts(j.bruto)}">${j.bruto == null ? "-" : n2(j.bruto)}</div></div>`;
-    return `<div class="troca">${lado(s, '<span class="neg">↓</span>')}<span style="font-size:30px">›››</span>${lado(en, '<span class="pos">↑</span>')}</div>`;
+    const sai = '<span class="fig-selo sai" title="saiu">' + SETA_TROCA.replace("<svg", '<svg style="transform:rotate(180deg)"') + '</span>';
+    const entra = '<span class="fig-selo entra" title="entrou">' + SETA_TROCA + '</span>';
+    return `<div class="troca">${lado(s, sai)}<span style="font-size:30px">›››</span>${lado(en, entra)}</div>`;
   }).join("");
+  // quanto ganhou ou perdeu em relação à rodada anterior (▲ verde / ▼ vermelho); sem a anterior, nada
+  const difer = (agora, antes, fmt, dica) => {
+    if (antes == null || agora == null) return "";
+    const d = Math.round((agora - antes) * 100) / 100;
+    return `<span class="difer ${d > 0 ? "pos" : d < 0 ? "neg" : "suave"}" title="${dica}">${d > 0 ? "▲ +" : d < 0 ? "▼ −" : ""}${fmt(Math.abs(d))}</span>`;
+  };
   $("#modal-corpo").innerHTML = `
     <div class="linha" style="justify-content:space-between"><h2 style="margin:0">RESUMO DA RODADA ${r.rodada}</h2><button id="fechar" class="mini">✕</button></div>
     <div class="rs">
@@ -1473,11 +1512,12 @@ function abrirResumoRodada() {
         <div class="nmg" style="text-transform:none;font-size:32px">${esc(p.nome)}</div></div>
       <h2>VEJA COMO VOCÊ SE SAIU NA <span style="color:#ff7a3d">RODADA ${r.rodada}</span></h2>
       <div class="bloco"><div class="ic">⚽</div><div>
-        <small>PONTUAÇÃO NA RODADA</small><div class="grande">${n2(r.pontos)}</div>
+        <small>PONTUAÇÃO NA RODADA</small><div class="grande">${n2(r.pontos)}${difer(r.pontos, r.pontos_anterior ?? 0, n2, r.pontos_anterior == null ? "sem pontos na rodada anterior (conta como 0)" : `em relação à rodada ${r.rodada_anterior}`)}</div>
         <small>MÉDIA DOS TIMES (${r.n_times})</small><div class="medio">${n2(r.media_pontos)}</div></div></div>
       <div class="bloco"><div class="ic">💰</div><div>
-        <small>PATRIMÔNIO NA RODADA</small><div class="grande">${cs(r.patrimonio)}</div>
+        <small>PATRIMÔNIO NA RODADA</small><div class="grande">${cs(r.patrimonio)}${difer(r.patrimonio, r.patrimonio_antes, cs, "valorização do time na rodada")}</div>
         <small>MÉDIA DOS TIMES</small><div class="medio">${cs(r.media_patrimonio)}</div></div></div>
+      ${destaque("MEU CAPITÃO", capitao, '<span class="faixa-c">C</span>')}
       ${destaque("MAIOR PONTUADOR", maior, "👍")}
       ${menor && menor !== maior ? destaque("MENOR PONTUADOR", menor, "👎") : ""}
       ${trocas ? `<h2 style="margin-top:18px">BANCO DE RESERVAS</h2>${trocas}` : ""}
@@ -1528,10 +1568,6 @@ async function carregarVisao() {
   // meu time
   let cTime = `<div class="card"><h3>Meu time</h3><p class="suave">Você ainda não tem time.</p></div>`;
   if (t) {
-    const e = t.escalacao;
-    const situacao = !e ? `<span class="neg">Sem escalação para a rodada ${r.numero}</span>`
-      : e.salva ? ""
-      : `<span class="suave">Usando a escalação da rodada ${e.de_rodada} (${cs(e.custo)})</span>`;
     cTime = `<div class="card"><h3>${escudo(t.clube)} ${esc(t.nome)}</h3>
       <div class="vg-nums">
         <div><small>POSIÇÃO</small><b>${t.posicao ? t.posicao + "º" : "-"}</b></div>
@@ -1539,7 +1575,6 @@ async function carregarVisao() {
         <div><small>RODADA ${v.ranking.rodada ?? "-"}</small><b>${t.na_rodada == null ? "-" : n2(t.na_rodada)}</b><small>pontos</small></div>
         <div><small>PATRIMÔNIO</small><b>${n2(t.patrimonio)}</b><small>C$</small></div>
       </div>
-      ${r.status === "aberta" && situacao ? `<div style="margin-top:12px">${situacao}</div>` : ""}
       <div class="vg-atalhos"><button data-aba="escalacao">${r.status === "aberta" ? "Escalar" : "Ver escalação"}</button>
         <button data-aba="perfil">Perfil</button></div></div>`;
   }
@@ -1550,7 +1585,7 @@ async function carregarVisao() {
     const linhas = v.alertas.map(a => `<div class="vg-lin link" data-jog="${a.id}">
         <span class="vg-cor" style="background:${(COR_STATUS[a.status] || COR_STATUS.nulo)[0]}"></span>
         <span class="tag ${a.pos}">${a.pos}</span> <b>${esc(a.nome)}</b>${a.capitao ? ' <span class="faixa-c">C</span>' : ""}
-        <span class="suave">${a.papel === "reserva" ? "reserva · " : ""}${esc(a.texto)}</span></div>`).join("");
+        <span class="suave">${esc(a.texto)}</span></div>`).join("");
     const vazio = v.provaveis_publicadas ? '<p class="pos">Todos os seus escalados estão como prováveis.</p>'
       : `<p class="suave">As escalações prováveis desta rodada ainda não foram publicadas (fonte: ${FONTE_DADOS}).</p>`;
     cAlertas = `<div class="card"><h3>Alertas da escalação</h3>${linhas || vazio}</div>`;
@@ -1569,7 +1604,7 @@ async function carregarVisao() {
 
   // ranking
   const rk = v.ranking;
-  const cRanking = `<div class="card"><h3>Ranking${rk.rodada ? ` <span class="suave" style="font-weight:400">até a rodada ${rk.rodada}</span>` : ""}</h3>
+  const cRanking = `<div class="card"><h3>Ranking</h3>
     ${rk.linhas.length ? `<table><tbody>${rk.linhas.map((l, i) => `<tr class="${t && l.time === t.nome ? "vg-eu" : ""}"><td>${i + 1}º</td>
       <td><span class="link" data-pftime="${esc(l.time)}">${escudo(l.clube)} ${esc(l.time)}</span></td><td class="num"><b>${n2(l.total)}</b></td></tr>`).join("")}</tbody></table>`
       : '<p class="suave">Ainda sem pontos.</p>'}
@@ -1594,10 +1629,8 @@ async function carregarVisao() {
 
 async function carregarRanking() {
   const d = await api("/api/ranking");
-  $("#rk-titulo").textContent = `Ranking até a rodada ${d.rodada}`;
+  $("#rk-titulo").textContent = "Ranking";
   $("#rk-rod").textContent = `Rodada ${d.rodada}`;
-  const rk = S.estado.rodadas.find(r => r.numero === d.rodada);
-  if (rk?.status === "em andamento" && S.estado.parcial_em) $("#rk-titulo").textContent += ` (${horaParcial(S.estado.parcial_em)})`;
   $("#lista-ranking").innerHTML = d.linhas.length ? d.linhas.map((l, i) => `<tr><td>${i + 1}</td><td><span class="link" data-pftime="${esc(l.time)}" title="ver o perfil">${escudo(l.clube)} ${esc(l.time)}</span></td>
     <td class="num"><b>${n2(l.total)}</b></td><td class="num">${n2(l.na_rodada)}</td><td class="num">${cs(l.patrimonio)}</td></tr>`).join("")
     : `<tr><td colspan="5" class="suave">Nenhum time ainda. Escale o seu na aba Escalação.</td></tr>`;

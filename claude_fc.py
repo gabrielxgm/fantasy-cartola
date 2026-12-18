@@ -11,7 +11,7 @@ Modelo (só informação de antes da rodada):
   - goleiro, lateral e zagueiro: + 5 x chance de SG (Poisson com gols e xG meio a meio);
   - técnico: forma x força do jogo (gols esperados a favor e contra, contra a média do time);
   - só quem está como titular na escalação provável/confirmada (sem escalação publicada do jogo: quem foi
-    titular em 3 dos últimos 5 jogos); lesionado fica fora, e suspenso pelos cartões também (vermelho no último jogo
+    titular em 3 dos últimos 5 jogos); lesionado fica fora (o do elenco só sem escalação publicada), e suspenso pelos cartões também (vermelho no último jogo
     do time, ou o 5º/10º/15º amarelo nele, sem contar os de jogo com expulsão; acertou ~99% e ~93% nas temporadas
     25/26 e 26/27);
   - em cima disso, uma regressão por grupo de posição (G, L+Z, M, A, T) com a estimativa base, xG e xA esperados,
@@ -300,7 +300,8 @@ def candidatos(dados, r, pasta):
     sus = suspensos(dados, r.numero)
     cand = defaultdict(list)
     for pid, j in dados.jogadores.items():
-        if j.time_id not in jogos or j.lesionado or pid in sus:
+        # "lesionado" do elenco (refeito a cada 72 h) só vale sem escalação publicada, que é mais nova
+        if j.time_id not in jogos or (j.lesionado and j.time_id not in publicadas) or pid in sus:
             continue
         p = j.posicao
         if p != "T":

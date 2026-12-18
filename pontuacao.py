@@ -759,6 +759,19 @@ def carregar(pasta=None, agora=None, forcar_mercado=False, temporada_anterior=Tr
                                  int(l["time_id"]), l["time"],
                                  num(l, "valor_mercado_eur"), l["lesionado"] == "True",
                                  pais=l.get("pais") or "", pais_nome=l.get("pais_nome") or "")
+    # lesionado: a situação mais recente numa escalação publicada (situacoes_recentes.csv, guardada pelo coletor)
+    # vale mais que o elenco quando é mais nova que ele (o elenco é baixado a cada 72 h): fora por lesão = lesionado;
+    # titular ou no banco = não. Dúvida e outros motivos deixam o que o elenco diz
+    elenco_em = {int(l["player_id"]): l.get("elenco_em") or "" for l in elencos if l["player_id"]}
+    for l in ler_csv(pasta / "situacoes_recentes.csv"):
+        j = jogadores.get(int(l["player_id"]))
+        if (not j or str(j.time_id) != l["time_id"] or not l["atualizado_em"] or data(l["atualizado_em"]) > agora
+                or l["atualizado_em"] <= elenco_em.get(j.player_id, "")):
+            continue
+        if l["situacao"] in ("titular", "reserva"):
+            j.lesionado = False
+        elif l["situacao"] == "fora" and l["motivo"] == "lesão":
+            j.lesionado = True
     for l in sorted(estatisticas, key=lambda l: l["data"]):
         pid = int(l["player_id"])
         if pid not in jogadores:

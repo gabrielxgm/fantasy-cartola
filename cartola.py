@@ -414,11 +414,17 @@ def salvar_escalacao(dados, nome_time, formacao, capitao, ids, reservas=None, lu
 
     avisos = []
     prox = proximos_jogos(dados, r)
+    # escalação publicada do jogo (mais nova que o "lesionado" do elenco, refeito a cada 72 h): se ela existe,
+    # vale a situação dela; sem ela, o elenco
+    situacoes = escalacoes_da_rodada(dados, r)
     for i in list(ids) + list(reservas.values()):
         j = dados.jogadores[i]
+        s = situacoes.get(i)
         if j.time_id not in prox:
             avisos.append(f"{j.nome} ({j.time}) não joga na rodada {r.numero}.")
-        if j.lesionado:
+        elif s and s["situacao"] == "fora" and s["motivo"] in ("lesão", "suspensão"):
+            avisos.append(f"{j.nome} está fora: {s['motivo']}.")
+        elif not s and j.lesionado:
             avisos.append(f"{j.nome} está lesionado.")
 
     time["escalacoes"][str(r.numero)] = {
