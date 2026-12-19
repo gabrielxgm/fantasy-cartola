@@ -1,14 +1,17 @@
 """Escala o time "Claude FC" sozinho, na rodada aberta da liga (padrão: La Liga).
 
 Chamado pela tarefa de escalações (coleta_automatica.py), logo depois de cada busca das escalações prováveis
-antes do fechamento do mercado: a última busca (50 min antes) deixa a escalação com a informação mais recente.
+antes do fechamento do mercado: a última busca (55 min antes) deixa a escalação com a informação mais recente.
 
 Modelo (só informação de antes da rodada):
-  - estimativa base: ritmo do jogador em cada scout (metade temporada, metade últimos 5 jogos) x o quanto o
+  - estimativa base: ritmo do jogador em cada scout (metade temporada, metade últimos 5 jogos; cada jogo passado
+    corrigido em parte pela força do adversário dele, PESO_ADV_PASSADO) x o quanto o
     adversário cede daquele scout à função dele (goleiro, zagueiro, lateral ofensivo/defensivo, volante, meia
     central, meia atacante, ponta, centroavante; a função sai do mapa de calor da temporada, mapas_calor.json,
     ou da posição se não houver) x rendimento do jogador em casa/fora (encolhido para o da liga);
   - goleiro, lateral e zagueiro: + 5 x chance de SG (Poisson com gols e xG meio a meio);
+  - odds das casas (odds.csv, do odds.py; PESO_ODDS): entram pela metade nos gols que o time deve sofrer (SG e técnico)
+    e deve fazer (gols e assistências); jogo sem odds usa só os números do modelo;
   - técnico: forma x força do jogo (gols esperados a favor e contra, contra a média do time);
   - só quem está como titular na escalação provável/confirmada (sem escalação publicada do jogo: quem foi
     titular em 3 dos últimos 5 jogos); lesionado fica fora (o do elenco só sem escalação publicada), e suspenso pelos cartões também (vermelho no último jogo
@@ -58,6 +61,11 @@ PESO_VALORIZACAO = 1.0   # escolhe por pontos esperados + este peso x valorizaç
                          # simulada (rodadas 8 a 15): mesmos pontos que só por pontos e ~C$ 26 a mais de patrimônio
 MAX_DEFENSORES_POR_TIME = 2   # goleiro + laterais + zagueiros do mesmo clube (o SG é um evento só: não empilhar).
                               # Testado: mesmos pontos (+1,1 em 26/27, -0,1 em 31 rodadas de 25/26), menos variação
+PESO_ADV_PASSADO = 0.5   # quanto descontar do adversário de cada jogo passado (0 = nada, 1 = tudo). Testado contra 0:
+                         # +1,4 pt/rodada em 9 rodadas de 26/27 e +1,3 em 31 de 25/26 (dentro da margem de erro)
+PESO_ODDS = 0.5     # peso das odds contra o do modelo nos gols esperados (média geométrica). Testado contra 0: errou menos os
+                    # pontos dos jogadores em 29 de 40 rodadas (6/9 de 26/27, 23/31 de 25/26); pontos do time, dentro da
+                    # margem de erro (-0,5 em 26/27, +2,3 em 25/26)
 MIN_TREINO = 150    # linhas de treino por grupo para usar a regressão; com menos, fica a estimativa base (m0)
 
 
@@ -94,7 +102,21 @@ def funcoes(dados, pasta):
     return res
 
 
-def preparar(dados, R, est, rod_ev, funcao=None):
+def ler_odds(dados, pasta):
+    """{(rodada, time_id): (gols que o time deve fazer, gols que deve sofrer)} pelo odds.csv ({} se não houver)."""
+    linhas = {l["event_id"]: l for l in P.ler_csv(Path(pasta) / "odds.csv")}
+    odds = {}
+    for r in dados.rodadas:
+        for j in r.jogos:
+            l = linhas.get(j["event_id"])
+            if l:
+                a, b = P.num(l, "gols_mandante_esp"), P.num(l, "gols_visitante_esp")
+                if a > 0 and b > 0:
+                    odds[(r.numero, int(j["mandante_id"]))], odds[(r.numero, int(j["visitante_id"]))] = (a, b), (b, a)
+    return odds
+
+
+def preparar(dados, R, est, rod_ev, funcao=None, odds=None):
     """Tudo o que se sabia antes da rodada R. Devolve feat(pid, tid, adv, mando) -> variáveis do jogador
     (ou None, sem histórico suficiente), ou None se ainda não há jogos encerrados."""
     pos = {pid: j.posicao for pid, j in dados.jogadores.items()}
@@ -154,7 +176,11 @@ def preparar(dados, R, est, rod_ev, funcao=None):
     gv = mean(int(P.num(p, "gols_visitante")) for p in enc)
     mg = (gm + gv) / 2 or 1
     forca = lambda v, k=6: (sum(v) + k * mg) / (len(v) + k) / mg
-    gols_contra = lambda t, adv, mando: (gv if mando == "casa" else gm) * forca(marc[adv]) * forca(sofr[t])
+    odds = odds or {}
+
+    def gols_contra(t, adv, mando):
+        g = (gv if mando == "casa" else gm) * forca(marc[adv]) * forca(sofr[t])
+        return g ** (1 - PESO_ODDS) * odds[(R, t)][1] ** PESO_ODDS if (R, t) in odds else g
 
     hist = defaultdict(list)
     for a in sorted(atuacoes, key=lambda a: a.rodada):
@@ -194,10 +220,17 @@ def preparar(dados, R, est, rod_ev, funcao=None):
             # da 25/26, contra o fator único por posição (fator_adv, que fica só como referência)
             sc = 0.0
             for k in scouts_sem_sg:
-                cont = [a.scouts.get(k, 0) for a in h]
+                # cada jogo passado conta mais contra quem cede pouco daquele scout e menos contra quem cede muito
+                cont = [a.scouts.get(k, 0) / fator_scout(id_time.get(a.adversario), funcao.get(pid), k) ** PESO_ADV_PASSADO
+                        for a in h]
                 ritmo = .5 * mean(cont) + .5 * mean(cont[-5:])
                 if ritmo:
-                    sc += P.SCOUTS[k][1] * ritmo * fator_scout(adv, funcao.get(pid), k)
+                    fs = fator_scout(adv, funcao.get(pid), k)
+                    if k in ("G", "A") and (R, tid) in odds:
+                        # gols que as odds dão ao time contra a média dele (já com o mando, por isso sem o fm)
+                        fo = odds[(R, tid)][0] / (mg * forca(marc[tid])) / fm if fm > 0 else fs
+                        fs = fs ** (1 - PESO_ODDS) * fo ** PESO_ODDS
+                    sc += P.SCOUTS[k][1] * ritmo * fs
             m0 = sc * fm + P.SCOUTS["SG"][1] * sg
         # xG e xA por 90 (os jogos recentes pesam mais: meia-vida de 5 jogos) x minutos esperados
         xs = xh.get(pid, [])
@@ -219,7 +252,7 @@ def mapa_jogos(r):
     return jogos
 
 
-def treinar(dados, r_alvo, est, rod_ev, funcao=None):
+def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None):
     """Regressão (ridge, por grupo de posição) dos pontos reais nas variáveis de antes de cada rodada
     encerrada: só titulares (e técnicos). Devolve {grupo: (coeficientes, médias, desvios)}."""
     titular = {(l["event_id"], int(l["player_id"])): l.get("titular") == "True" for l in est}
@@ -227,7 +260,7 @@ def treinar(dados, r_alvo, est, rod_ev, funcao=None):
     for r in dados.rodadas:
         if r.numero >= r_alvo.numero or r.status != "encerrada":
             continue
-        feat = preparar(dados, r.numero, est, rod_ev, funcao)
+        feat = preparar(dados, r.numero, est, rod_ev, funcao, odds)
         if not feat:
             continue
         jogos = mapa_jogos(r)
@@ -283,8 +316,9 @@ def candidatos(dados, r, pasta):
     est = P.ler_csv(pasta / "estatisticas_jogadores.csv")
     rod_ev = {j["event_id"]: rr.numero for rr in dados.rodadas for j in [*rr.jogos, *rr.fora]}
     funcao = funcoes(dados, pasta)
-    coefs = treinar(dados, r, est, rod_ev, funcao)
-    feat = preparar(dados, r.numero, est, rod_ev, funcao)
+    odds = ler_odds(dados, pasta)
+    coefs = treinar(dados, r, est, rod_ev, funcao, odds)
+    feat = preparar(dados, r.numero, est, rod_ev, funcao, odds)
     if not feat:
         return {}
     jogos = mapa_jogos(r)

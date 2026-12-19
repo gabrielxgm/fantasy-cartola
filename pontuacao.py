@@ -25,6 +25,8 @@ RAIZ = Path(__file__).resolve().parent
 #                    jogos das 18:45 do primeiro dia não valem)
 #   rodadas "numero": pela rodada do campeonato (coluna rodada do partidas.csv); jogo adiado e remarcado para
 #                     longe do resto da rodada fica fora (não vale), como no Cartola
+# em_preparo: liga cadastrada, mas ainda sem dados conferidos: não aparece no site nem nas tarefas automáticas
+#   (FANTASY_EM_PREPARO=1 mostra, para testar). mapas False: a coleta não baixa mapas de calor (só o Claude FC usa).
 # A temporada anterior (só para o preço inicial) é gerada com, por exemplo:
 #   python champions_sofascore.py --torneio 8 --temporada 25/26 --saida dados_laliga_2526 --sem-elencos
 LIGAS = {
@@ -33,8 +35,15 @@ LIGAS = {
     "laliga": {"nome": "La Liga", "torneio": 8, "dados": "dados_laliga", "anterior": "dados_laliga_2526",
                "times": "times_laliga.json", "rodadas": "numero",
                "valendo_desde": "2026-12-12 14:30"},   # rodada 16 a partir de Málaga x Barcelona
+    "premier": {"nome": "Premier League", "torneio": 17, "dados": "dados_premier", "anterior": "dados_premier_2526",
+                "times": "times_premier.json", "rodadas": "numero", "em_preparo": True, "mapas": False},
 }
 LIGA_PADRAO = "champions"
+
+
+def ligas_prontas():
+    """As ligas de LIGAS que já podem ser jogadas (fora as em_preparo)."""
+    return {k: v for k, v in LIGAS.items() if not v.get("em_preparo") or os.environ.get("FANTASY_EM_PREPARO")}
 
 
 def usar_liga(nome):

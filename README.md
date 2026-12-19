@@ -10,6 +10,7 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
 - `servidor.py` + `web/`: interface web local, com contas para os amigos jogarem por VPN.
 - `servidor_automatico.py`: sobe o servidor quando o Windows liga e o reinicia se cair.
 - `claude_fc.py`: "Claude FC", um time do computador que escala sozinho e disputa o ranking.
+- `odds.py`: odds dos jogos da La Liga (football-data.co.uk) viram gols esperados, usados pelo Claude FC.
 
 ## O que tem no site
 
@@ -47,7 +48,8 @@ se ele cair para 0 ou menos); a reserva de luxo espera o resultado oficial.
 
 Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão e La Liga), com a
 pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um time em
-cada liga. Champions agrupa as rodadas por data; liga de pontos corridos usa a coluna `rodada` do `partidas.csv`.
+cada liga. Liga com `em_preparo` (hoje, a Premier League) não aparece no site até os dados estarem prontos.
+Champions agrupa as rodadas por data; liga de pontos corridos usa a coluna `rodada` do `partidas.csv`.
 
 ```bash
 python coletor.py                        # gera os CSVs com a sua fonte de dados
@@ -62,8 +64,8 @@ python cartola.py --liga laliga ranking  # linha de comando em outra liga
 Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada aberta (padrão: La Liga), com um
 modelo de pontos esperados treinado nas rodadas já encerradas: forma do jogador em cada scout, o que o adversário
 cede à função dele, chance de sair sem sofrer gol, xG/xA, preço e valorização esperada (precisa de `numpy`; `scipy`
-deixa a escolha exata). Cada ideia nova só entra se melhorar o resultado no teste rodada a rodada das temporadas
-passadas. O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
+deixa a escolha exata). Com o `odds.csv` (opcional, `python odds.py --liga laliga`, precisa de `scipy`), os gols esperados
+misturam o modelo com as odds de antes do jogo. Cada ideia nova passa antes por um teste rodada a rodada em duas temporadas. O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
 
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o
 `servidor_automatico.py`, padrão o do Tailscale).
@@ -78,6 +80,7 @@ e as imagens não fazem parte deste repositório.
 
 - Na versão usada pelo autor, os dados dos jogos, jogadores, escalações e imagens vêm do
   [SofaScore](https://www.sofascore.com) (o coletor dessa fonte não está neste repositório).
+- Odds dos jogos: [football-data.co.uk](https://www.football-data.co.uk).
 - Scouts, pontuação e regras inspirados no [Cartola](https://cartola.globo.com) (Globo).
 - Fórmula de valorização ajustada com os dados do mercado do Cartola salvos rodada a rodada pelo projeto
   [caRtola](https://github.com/henriquepgomide/caRtola) (henriquepgomide/caRtola, licença MIT).

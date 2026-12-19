@@ -53,7 +53,7 @@ ARQUIVO_FONTE = PAGINA.parent.parent / "fonte_dados.txt"
 def pagina_inicial():
     """index.html com a fonte de dados configurada no rodapé."""
     html = PAGINA.read_text(encoding="utf-8").replace("__LIGA__", escape(P.LIGAS[P.LIGA_PADRAO]["nome"]))
-    html = html.replace("__LIGAS__", json.dumps({k: v["nome"] for k, v in P.LIGAS.items()}, ensure_ascii=False))
+    html = html.replace("__LIGAS__", json.dumps({k: v["nome"] for k, v in P.ligas_prontas().items()}, ensure_ascii=False))
     if os.environ.get("FANTASY_FONTE_DADOS"):
         partes = os.environ["FANTASY_FONTE_DADOS"].split("|")
     elif ARQUIVO_FONTE.exists():
@@ -93,7 +93,7 @@ def arquivo_times(liga):
 
 def liga_do_pedido(q):
     liga = q.get("liga") or P.LIGA_PADRAO
-    if liga not in P.LIGAS:
+    if liga not in P.ligas_prontas():
         raise ValueError("Liga desconhecida.")
     C._pedido.arquivo_times = arquivo_times(liga)   # ler_times/salvar_times deste pedido usam o arquivo da liga
     return liga
@@ -157,7 +157,7 @@ def manter_cache_quente(intervalo=10):
     passou da hora de um jogo começar. Assim o recálculo (~1 s) não cai no pedido de ninguém."""
     avisado = set()
     while True:
-        for liga in P.LIGAS:
+        for liga in P.ligas_prontas():
             try:
                 carregar(liga)
             except (Exception, SystemExit) as e:   # liga sem dados ainda, CSV no meio de uma troca...
@@ -989,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._enviar(pagina_inicial(), "text/html; charset=utf-8", cache="no-cache", etag=True)
         # app instalável (PWA): manifesto e ícones, só os arquivos conhecidos da pasta web/
         if u.path == "/manifest.webmanifest":
-            nomes = " e ".join(v["nome"] for v in P.LIGAS.values())
+            nomes = ", ".join(v["nome"] for v in P.ligas_prontas().values())
             manifesto = (PAGINA.parent / "manifest.webmanifest").read_text(encoding="utf-8").replace("__LIGA__", nomes)
             return self._enviar(manifesto.encode("utf-8"), "application/manifest+json", cache="max-age=3600")
         if u.path == "/favicon.ico":
@@ -1172,7 +1172,7 @@ def main():
         CONFIG["https"] = True
     esquema = "https" if args.cert else "http"
     url = f"{esquema}://{args.nome or ('localhost' if args.host == '127.0.0.1' else args.host)}:{args.porta}"
-    print(f"Fantasy ({', '.join(v['nome'] for v in P.LIGAS.values())}) em {url}  (Ctrl+C para parar)", flush=True)
+    print(f"Fantasy ({', '.join(v['nome'] for v in P.ligas_prontas().values())}) em {url}  (Ctrl+C para parar)", flush=True)
     if CONFIG["agora"]:
         print(f"Simulando a data {args.agora}; times em {C.ARQ_TIMES}", flush=True)
     if args.forcar_mercado:
