@@ -1213,7 +1213,7 @@ function blocoNaRodada(j) {
 async function abrirJogador(id) {
   const j = await api("/api/jogador?id=" + id);
   const maxAbs = Math.max(1, ...j.scouts.map(s => Math.abs(s.pontos)));
-  const scouts = j.scouts.slice().sort((a, b) => b.pontos - a.pontos);
+  const scouts = j.scouts;   // já vem do servidor na ordem fixa da tabela de scouts (igual às outras telas)
   // ações no próprio time (mercado aberto): remover, capitão, luxo; quem está fora do time: escalar
   const noTime = S.escalados.includes(j.id), reserva = noBanco(j.id), jm = S.porId.get(j.id);
   let acoes = "";
