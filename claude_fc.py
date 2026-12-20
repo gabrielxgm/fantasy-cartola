@@ -10,7 +10,7 @@ Modelo (só informação de antes da rodada):
     central, meia atacante, ponta, centroavante; a função sai do mapa de calor da temporada, mapas_calor.json,
     ou da posição se não houver) x rendimento do jogador em casa/fora (encolhido para o da liga);
   - goleiro, lateral e zagueiro: + 5 x chance de SG (Poisson com gols e xG meio a meio);
-  - odds das casas (odds.csv, do odds.py; PESO_ODDS): entram pela metade nos gols que o time deve sofrer (SG e técnico)
+  - odds das casas (odds.csv, do odds.py; PESO_ODDS): entram com peso maior que o do modelo nos gols que o time deve sofrer (SG e técnico)
     e deve fazer (gols e assistências); jogo sem odds usa só os números do modelo;
   - técnico: forma x força do jogo (gols esperados a favor e contra, contra a média do time);
   - só quem está como titular na escalação provável/confirmada (sem escalação publicada do jogo: quem foi
@@ -63,9 +63,13 @@ MAX_DEFENSORES_POR_TIME = 2   # goleiro + laterais + zagueiros do mesmo clube (o
                               # Testado: mesmos pontos (+1,1 em 26/27, -0,1 em 31 rodadas de 25/26), menos variação
 PESO_ADV_PASSADO = 0.5   # quanto descontar do adversário de cada jogo passado (0 = nada, 1 = tudo). Testado contra 0:
                          # +1,4 pt/rodada em 9 rodadas de 26/27 e +1,3 em 31 de 25/26 (dentro da margem de erro)
-PESO_ODDS = 0.5     # peso das odds contra o do modelo nos gols esperados (média geométrica). Testado contra 0: errou menos os
+PESO_ODDS = 0.75    # peso das odds contra o do modelo nos gols esperados (média geométrica). Testado contra 0: errou menos os
                     # pontos dos jogadores em 29 de 40 rodadas (6/9 de 26/27, 23/31 de 25/26); pontos do time, dentro da
-                    # margem de erro (-0,5 em 26/27, +2,3 em 25/26)
+                    # margem de erro (-0,5 em 26/27, +2,3 em 25/26). De 0,5 para 0,75: errou menos os pontos dos jogadores em
+                    # 52 de 79 rodadas (La Liga e Premier, 25/26 e 26/27); pontos do time -0,8 +- 0,8, dentro da margem
+PESO_XG = 0.5       # quanto do ritmo de gols e assistências vem do xG e do xA dos jogos passados (um gol de sorte em poucos jogos
+                    # pesava demais). Testado contra 0: errou menos os pontos dos jogadores em 50 de 79 rodadas (-0,066 +- 0,017
+                    # de erro², melhor nas 4 temporadas); pontos do time -0,2 +- 1,0, dentro da margem de erro
 MEDIA_MINIMA = 1.0  # média de pontos a partir da qual o rendimento em casa/fora do próprio jogador conta: com média perto
                     # de zero, a divisão explodia (aconteceu 4 vezes em 26/27, na Premier e na Champions)
 TREINO_EXTRA = {"champions": ("laliga", "premier")}   # ligas que entram também no treino da regressão. Na Champions 25/26
@@ -190,6 +194,8 @@ def preparar(dados, R, est, rod_ev, funcao=None, odds=None):
     hist = defaultdict(list)
     for a in sorted(atuacoes, key=lambda a: a.rodada):
         hist[a.player_id].append(a)
+    xg_jogo = {(int(l["event_id"]), int(l["player_id"])): {"G": P.num(l, "expectedGoals"), "A": P.num(l, "expectedAssists")}
+               for l in est_antes}
     xh = defaultdict(list)    # (minutos, xG, xA) por jogo, em ordem
     for l in sorted(est_antes, key=lambda l: l["data"]):
         xh[int(l["player_id"])].append((P.num(l, "minutesPlayed"), P.num(l, "expectedGoals"), P.num(l, "expectedAssists")))
@@ -226,8 +232,12 @@ def preparar(dados, R, est, rod_ev, funcao=None, odds=None):
             sc = 0.0
             for k in scouts_sem_sg:
                 # cada jogo passado conta mais contra quem cede pouco daquele scout e menos contra quem cede muito
-                cont = [a.scouts.get(k, 0) / fator_scout(id_time.get(a.adversario), funcao.get(pid), k) ** PESO_ADV_PASSADO
-                        for a in h]
+                # gol e assistência entram misturados com o xG e o xA do jogo (PESO_XG)
+                feito = [a.scouts.get(k, 0) for a in h]
+                if k in ("G", "A"):
+                    feito = [(1 - PESO_XG) * v + PESO_XG * xg_jogo[(a.event_id, pid)][k] for v, a in zip(feito, h)]
+                cont = [v / fator_scout(id_time.get(a.adversario), funcao.get(pid), k) ** PESO_ADV_PASSADO
+                        for v, a in zip(feito, h)]
                 ritmo = .5 * mean(cont) + .5 * mean(cont[-5:])
                 if ritmo:
                     fs = fator_scout(adv, funcao.get(pid), k)
@@ -286,7 +296,7 @@ def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None, liga=None, agora
     encerrada: só titulares (e técnicos). Devolve {grupo: (coeficientes, médias, desvios)}."""
     linhas = defaultdict(lambda: ([], []))
     juntar_linhas(linhas, dados, lambda r: r.numero < r_alvo.numero, est, rod_ev, funcao, odds)
-    for outra in TREINO_EXTRA.get(liga, ()):       # só as rodadas que acabaram antes de esta começar, sem odds (a Champions não tem)
+    for outra in TREINO_EXTRA.get(liga, ()):       # só as rodadas que acabaram antes de esta começar, sem odds (a Champions quase não tem no treino)
         pasta = P.RAIZ / P.LIGAS[outra]["dados"]
         if not (pasta / "partidas.csv").exists():
             continue

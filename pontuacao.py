@@ -31,12 +31,16 @@ RAIZ = Path(__file__).resolve().parent
 #   python champions_sofascore.py --torneio 8 --temporada 25/26 --saida dados_laliga_2526 --sem-elencos
 LIGAS = {
     "champions": {"nome": "Champions", "torneio": 7, "dados": "dados_champions", "anterior": "dados_champions_2526",
-                  "times": "meus_times.json", "rodadas": "datas"},
+                  "times": "meus_times.json", "rodadas": "datas",
+                  # quem joga numa das outras ligas tem aqui a mesma posição de lá
+                  "posicao_das_ligas": True},
     "laliga": {"nome": "La Liga", "torneio": 8, "dados": "dados_laliga", "anterior": "dados_laliga_2526",
                "times": "times_laliga.json", "rodadas": "numero",
                "valendo_desde": "2026-12-12 14:30"},   # rodada 16 a partir de Málaga x Barcelona
     "premier": {"nome": "Premier League", "torneio": 17, "dados": "dados_premier", "anterior": "dados_premier_2526",
-                "times": "times_premier.json", "rodadas": "numero", "mapas": False},
+                "times": "times_premier.json", "rodadas": "numero", "mapas": False,
+                # a função em campo que tira as dúvidas do cadastro vem da temporada passada
+                "posicao_pela_anterior": ("dados_premier_2526", "dados_laliga_2526")},
 }
 LIGA_PADRAO = "champions"
 
@@ -58,6 +62,9 @@ usar_liga(os.environ.get("FANTASY_LIGA") or LIGA_PADRAO)
 # valor de mercado usado no preço inicial, guardado na primeira vez em que o jogador (ou a vaga de técnico)
 # aparece com valor. Fica na pasta dos dados. Apagar o arquivo recongela tudo com os valores do momento.
 ARQ_VALORES_CONGELADOS = "valores_congelados.json"
+# posição de cada jogador, guardada na primeira vez em que ele aparece: não muda mais durante a temporada.
+# Só AJUSTES_POSICAO (correção manual) vale mais. Apagar o arquivo recalcula todas com os dados do momento.
+ARQ_POSICOES_CONGELADAS = "posicoes_congeladas.json"
 
 # ---------------------------------------------------------------- regras
 
@@ -540,7 +547,8 @@ def calcular_scouts(l, posicao, gols_sofridos, goleiro_principal):
         "DP": num(l, "penaltySave"),
         "GC": num(l, "gol_contra"),
         "CV": num(l, "cartao_vermelho"),
-        "CA": num(l, "cartao_amarelo"),
+        # quem é expulso perde só o vermelho: o amarelo do mesmo jogo não conta
+        "CA": 0 if num(l, "cartao_vermelho") else num(l, "cartao_amarelo"),
         "PP": num(l, "penaltyMiss"),
         "PC": num(l, "penaltyConceded"),
         "FC": num(l, "fouls"),
@@ -643,6 +651,74 @@ def congelar_valores(pasta, jogadores):
         c = congelados.get(str(pid))
         if c:
             j.valor_eur = float(c["valor_eur"])
+
+
+def jogos_para_posicao(pastas, estatisticas):
+    """Jogos que decidem a função em campo (posicao_pelos_jogos) quando ela vem da temporada passada: os de 25/26
+    nas pastas dadas. Quem não tem MIN_JOGOS_FORMACAO titularidades lá (recém-promovido, vindo de outra liga)
+    usa os desta temporada, para não ficar só com o cadastro."""
+    def titular(l):
+        return papel_na_formacao(l.get("formacao", ""), l.get("ordem_formacao", "")) is not None
+    antes = [l for pasta in pastas for l in ler_csv(RAIZ / pasta / "estatisticas_jogadores.csv") if titular(l)]
+    vezes = defaultdict(int)
+    for l in antes:
+        vezes[l["player_id"]] += 1
+    return ([l for l in antes if vezes[l["player_id"]] >= MIN_JOGOS_FORMACAO]
+            + [l for l in estatisticas if vezes[l["player_id"]] < MIN_JOGOS_FORMACAO])
+
+
+def posicoes_das_ligas(menos):
+    """player_id -> [(posição, time)] guardados nas outras ligas prontas (todas, fora a `menos`)."""
+    achadas = defaultdict(list)
+    for chave, cfg in ligas_prontas().items():
+        if chave != menos:
+            for pid, c in ler_congelados(RAIZ / cfg["dados"] / ARQ_POSICOES_CONGELADAS).items():
+                achadas[int(pid)].append((c["posicao"], c["time"]))
+    return achadas
+
+
+def escolher_posicao(opcoes, time):
+    """Com o jogador em mais de uma liga (trocou de clube), vale a do clube atual; senão, a primeira."""
+    return next((pos for pos, t in opcoes if t == time), opcoes[0][0])
+
+
+def atualizar_posicoes_pelas_ligas(liga="champions"):
+    """Ao abrir uma liga nova: passa para a `liga` as posições de quem joga nas outras. É a única troca de posição
+    já guardada que existe, e só acontece chamando esta função. Devolve [(jogador, antes, depois)]."""
+    arq = RAIZ / LIGAS[liga]["dados"] / ARQ_POSICOES_CONGELADAS
+    ligas, mudou = posicoes_das_ligas(liga), []
+    with _trava_congelados:
+        congeladas = ler_congelados(arq)
+        for pid, c in congeladas.items():
+            opcoes = ligas.get(int(pid))
+            nova = escolher_posicao(opcoes, c["time"]) if opcoes else c["posicao"]
+            if nova != c["posicao"]:
+                mudou.append((c["jogador"], c["posicao"], nova))
+                c["posicao"] = nova
+        if mudou:
+            gravar_json(arq, congeladas)
+    return mudou
+
+
+def congelar_posicoes(pasta, jogadores, gravar=True):
+    """A posição calculada (cadastro + função em campo) mudaria com os jogos da temporada. Vale a primeira de cada
+    player_id, para o jogador não trocar de posição no meio do jogo. gravar=False só aplica as já guardadas."""
+    arq = Path(pasta) / ARQ_POSICOES_CONGELADAS
+    congeladas = ler_congelados(arq)
+    novos = {str(pid): j for pid, j in jogadores.items() if j.posicao and str(pid) not in congeladas}
+    if gravar and novos:
+        with _trava_congelados:
+            congeladas = ler_congelados(arq)   # relê dentro da trava: outra requisição pode ter gravado antes
+            hoje = datetime.now().strftime("%Y-%m-%d")
+            faltam = {k: j for k, j in novos.items() if k not in congeladas}
+            if faltam:
+                for k, j in faltam.items():
+                    congeladas[k] = {"posicao": j.posicao, "jogador": j.nome, "time": j.time, "congelada_em": hoje}
+                gravar_json(arq, congeladas)
+    for pid, j in jogadores.items():
+        c = congeladas.get(str(pid))
+        if c:
+            j.posicao = c["posicao"]
 
 
 _cache_anterior = {}
@@ -787,7 +863,17 @@ def carregar(pasta=None, agora=None, forcar_mercado=False, temporada_anterior=Tr
             jogadores[pid] = Jogador(pid, l["jogador"], posicao_fantasy(l["posicao"]), int(l["time_id"]), l["time"])
         elif not jogadores[pid].posicao:
             jogadores[pid].posicao = posicao_fantasy(l["posicao"])
-    posicao_pelos_jogos(todas_estatisticas, jogadores, {int(l["player_id"]) for l in elencos if l["posicao"] == "M"})
+    jogos_posicao = todas_estatisticas
+    # a temporada passada e as outras ligas só são lidas se houver jogador sem posição guardada
+    sem_posicao = temporada_anterior and {str(pid) for pid in jogadores} - set(ler_congelados(pasta / ARQ_POSICOES_CONGELADAS))
+    if sem_posicao and cfg.get("posicao_pela_anterior"):
+        jogos_posicao = jogos_para_posicao(cfg["posicao_pela_anterior"], todas_estatisticas)
+    posicao_pelos_jogos(jogos_posicao, jogadores, {int(l["player_id"]) for l in elencos if l["posicao"] == "M"})
+    if sem_posicao and cfg.get("posicao_das_ligas"):
+        for pid, opcoes in posicoes_das_ligas(cfg["chave"]).items():
+            if pid in jogadores:
+                jogadores[pid].posicao = escolher_posicao(opcoes, jogadores[pid].time)
+    congelar_posicoes(pasta, jogadores, gravar=congelar)
     for pid, pos in AJUSTES_POSICAO.items():
         if pid in jogadores:
             jogadores[pid].posicao = pos

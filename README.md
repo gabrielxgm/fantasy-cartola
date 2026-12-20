@@ -10,7 +10,9 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
 - `servidor.py` + `web/`: interface web local, com contas para os amigos jogarem por VPN.
 - `servidor_automatico.py`: sobe o servidor quando o Windows liga e o reinicia se cair.
 - `claude_fc.py`: "Claude FC", um time do computador que escala sozinho e disputa o ranking.
-- `odds.py`: odds dos jogos da La Liga e da Premier League (football-data.co.uk) viram gols esperados, usados pelo Claude FC.
+- `odds.py`: odds dos jogos viram gols esperados, usados pelo Claude FC (La Liga e Premier League pelo football-data.co.uk;
+  Champions pela the-odds-api.com, com chave própria em `chave_odds.txt`).
+- `odds_jogador.py`: guarda as odds de cada jogador marcar (the-odds-api.com), para comparar com o modelo; não entra nele.
 
 ## O que tem no site
 
@@ -19,7 +21,8 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
   e destaques da última rodada.
 - **Escalação**: campo com as formações do Cartola, banco com um reserva por posição e reserva de luxo; contorno na
   cor da situação (provável, dúvida, lesionado, suspenso, nulo) e, com a rodada rolando, os pontos de cada um e as
-  trocas do banco (o reserva que entrou fica no lugar do titular, com seta).
+  trocas do banco (o reserva que entrou fica no lugar do titular, com seta); ao lado da pontuação, quanto o time
+  valoriza na rodada (estimativa com os pontos de agora).
 - **Mercado**: preço, variação, MPV (mínimo para valorizar), média, última pontuação e próximo jogo, com filtros.
 - **Pontuação**, **Ranking**, **Perfil** (histórico de escalação e resumo de cada rodada) e **Rodadas** (jogos e
   resumo de cada jogo com a pontuação de cada jogador).
@@ -80,7 +83,7 @@ e as imagens não fazem parte deste repositório.
 
 - Na versão usada pelo autor, os dados dos jogos, jogadores, escalações e imagens vêm do
   [SofaScore](https://www.sofascore.com) (o coletor dessa fonte não está neste repositório).
-- Odds dos jogos: [football-data.co.uk](https://www.football-data.co.uk).
+- Odds dos jogos: [football-data.co.uk](https://www.football-data.co.uk) e [The Odds API](https://the-odds-api.com).
 - Scouts, pontuação e regras inspirados no [Cartola](https://cartola.globo.com) (Globo).
 - Fórmula de valorização ajustada com os dados do mercado do Cartola salvos rodada a rodada pelo projeto
   [caRtola](https://github.com/henriquepgomide/caRtola) (henriquepgomide/caRtola, licença MIT).

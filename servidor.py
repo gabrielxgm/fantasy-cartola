@@ -491,6 +491,18 @@ def mpv(dados, pid):
                                    dados.preco_antes_estreia.get(pid), dados.ultima_variacao.get(pid, 0.0))
 
 
+def valorizacao_time(dados, esc, r, linhas):
+    """Quanto o patrimônio do time ganha na rodada (só os titulares, como no patrimônio): encerrada, a variação oficial;
+    em andamento, a estimativa de cada titular com os pontos de agora (quem ainda não jogou conta 0). None se aberta."""
+    if r.status == "encerrada":
+        return round(sum(dados.variacoes.get(r.numero, {}).get(pid, 0) for pid in esc["jogadores"]), 2)
+    if r.status != "em andamento":
+        return None
+    titulares = set(esc["jogadores"])
+    return round(sum(variacao_estimada(dados, l["pid"], l["bruto"]) for l in linhas
+                     if l["pid"] in titulares and l["bruto"] is not None), 2)
+
+
 def variacao_estimada(dados, pid, pontos):
     """Quanto o preço mudaria se o jogo terminasse com estes pontos (mesma conta do MPV, com K = 0)."""
     r = dados.rodada_aberta() or dados.rodada_atual()
@@ -611,6 +623,7 @@ def api_time(dados, q):
                     "proximo": prox.get(dados.jogadores[l["pid"]].time_id)}
         resp["escalacao"] = {
             "formacao": esc["formacao"], "capitao": esc["capitao"], "luxo": esc.get("luxo"), "total": total,
+            "valorizacao": valorizacao_time(dados, esc, r, linhas),
             "salva_em": esc.get("salva_em"),
             "herdada": str(r.numero) not in time["escalacoes"],
             "jogadores": [item(l) for l in linhas if l["papel"] == "titular"],

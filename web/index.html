@@ -176,6 +176,7 @@
   .bt-corpo { background: #171b24; border: 1px solid var(--borda); border-radius: 22px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; }
   .bt-info { flex: 1; min-width: 0; }
   .bt-par { white-space: nowrap; }
+  .bt-var svg { width: 1.05em; height: 1.05em; vertical-align: -0.12em; margin-right: 3px; }
   .bt-grande { text-transform: uppercase; font: 700 21px/1.15 "Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "Arial Narrow", sans-serif; }
   .bt-sep { color: var(--suave); font-weight: 400; }
   .bt-sub { color: var(--suave); font-size: 12.5px; margin-top: 3px; }
@@ -968,7 +969,10 @@ function desenhar() {
     $("#bt-faixa").textContent = fim ? `Fim da rodada ${rAtual?.numero ?? ""}` : `Rodada ${rAtual?.numero ?? ""} em andamento`;
     const linhas = [...(esc_?.jogadores || []), ...(esc_?.banco || []).filter(b => b.entrou_no_lugar_de)]
       .filter(l => !l.substituido_por);
-    $("#bt-grande").innerHTML = `${fim ? "Pontuação final" : "Pontuação parcial"}: <span class="${corPts(esc_?.total)}">${esc_ ? n2(esc_.total) : "-"}</span>`;
+    // ao lado, quanto o time valoriza na rodada (titulares; em andamento, estimativa com os pontos de agora)
+    const vz = esc_?.valorizacao;
+    $("#bt-grande").innerHTML = `<span class="bt-par">${fim ? "Pontuação final" : "Pontuação parcial"}: <span class="${corPts(esc_?.total)}">${esc_ ? n2(esc_.total) : "-"}</span></span>` +
+      (vz == null ? "" : `<span class="bt-sep"> | </span><span class="bt-par" title="${fim ? "Valorização dos titulares na rodada" : "Estimativa com os pontos de agora: quem ainda não jogou conta 0"}"><span class="bt-var ${vz > 0 ? "pos" : vz < 0 ? "neg" : "suave"}">${setaVar(vz)}${vz > 0 ? "+" : vz < 0 ? "−" : ""}${cs(Math.abs(vz))}</span></span>`);
     $("#bt-sub").textContent = esc_ ? [`${linhas.filter(l => l.bruto != null).length}/12 atletas pontuados`,
       fim ? "" : horaParcial(S.estado.parcial_em)].filter(Boolean).join(" · ") : "Sem escalação nesta rodada";
   }
@@ -1180,13 +1184,17 @@ function graficoPreco(hist, precoAtual) {
 // ------------------------------------------------------------ painel do jogador
 // rodada em andamento: pontos e scouts do jogador nela (oficiais ou parciais), como nas parciais do Cartola
 // valorizando / desvalorizando: estimativa da variação se o jogo terminasse com os pontos de agora
+// seta de tendência: zigue-zague com ponta triangular, subindo (valoriza) ou descendo (desvaloriza); nada se for 0
+function setaVar(v) {
+  return !v ? "" : `<svg viewBox="0 0 24 24" aria-hidden="true"${v < 0 ? ' style="transform:scaleY(-1)"' : ""}>
+    <polyline points="2.5,18.5 8.5,11 12.5,15.5 18,9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="15,5.5 22,4 20.5,11" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>`;
+}
+
 function varRodada(r) {
   if (r.variacao == null) return "";
   const v = r.variacao;
-  // seta de tendência: zigue-zague com ponta triangular, subindo (valoriza) ou descendo (desvaloriza)
-  const seta = v === 0 ? "" : `<svg viewBox="0 0 24 24" aria-hidden="true"${v < 0 ? ' style="transform:scaleY(-1)"' : ""}>
-    <polyline points="2.5,18.5 8.5,11 12.5,15.5 18,9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <polygon points="15,5.5 22,4 20.5,11" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>`;
+  const seta = setaVar(v);
   return `<div class="nr-var ${v > 0 ? "pos" : v < 0 ? "neg" : "suave"}" title="Estimativa com os pontos de agora (mínimo para valorizar: ${n2(r.mpv)})">${seta}${v > 0 ? "+" : ""}${n2(v)}</div>`;
 }
 
@@ -1247,14 +1255,15 @@ async function abrirJogador(id) {
       <div><small>Última variação</small><b>${sinal(j.var)}</b></div>
       <div><small>Média</small><b>${n2(j.media)}</b></div>
       <div><small>Jogos</small><b>${j.jogos}</b></div>
-      ${j.pos === "T" ? "" : `<div><small>Minutos por jogo</small><b>${j.jogos ? Math.round(j.minutos / j.jogos) : "-"}</b></div>`}
+      ${j.pos === "T" ? "" : j.pos === "G" ? `<div><small>Jogos sem sofrer gol</small><b>${j.jogos ? `${j.scouts.find(s => s.sigla === "SG")?.qtd || 0} de ${j.jogos}` : "-"}</b></div>`
+        : `<div><small>Minutos por jogo</small><b>${j.jogos ? Math.round(j.minutos / j.jogos) : "-"}</b></div>`}
     </div>
     ${j.historico.length ? `<div class="graficos">
       <div class="grafico"><h4>Pontos por rodada</h4>${graficoPontos(j.historico)}</div>
       <div class="grafico"><h4>Evolução do preço</h4>${graficoPreco(j.historico, j.preco)}</div>
     </div>` : ""}
     ${j.pos === "T" ? `<div class="secao"><h4>Como o técnico pontua</h4>
-      <p class="suave" style="margin:0">Soma dos pontos dos jogadores do time que ele comandou na partida ÷ 11, mais 1 ponto se o time vencer. O preço e o histórico são dele: vão junto se ele trocar de clube.</p></div>` : `
+      <p class="suave" style="margin:0">Soma dos pontos dos jogadores do time que ele comandou na partida ÷ 11, mais 1 ponto se o time vencer.</p></div>` : `
     <div class="secao"><h4>Scouts na ${esc(NOME_LIGA)}</h4>
       ${scouts.length ? `<table><thead><tr><th>Scout</th><th></th><th class="num">Qtd</th><th class="num">Pontos</th><th style="width:35%"></th></tr></thead><tbody>
       ${scouts.map(s => `<tr><td><b>${s.sigla}</b></td><td class="suave">${esc(s.descricao)}</td><td class="num">${s.qtd}</td>
