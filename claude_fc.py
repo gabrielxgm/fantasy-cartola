@@ -1,4 +1,4 @@
-"""Escala o time "Claude FC" sozinho, na rodada aberta da liga (padrão: La Liga).
+"""Escala o time "Claude FC" sozinho, na rodada aberta da liga (La Liga, Premier League ou Champions; padrão: La Liga).
 
 Chamado pela tarefa de escalações (coleta_automatica.py), logo depois de cada busca das escalações prováveis
 antes do fechamento do mercado: a última busca (55 min antes) deixa a escalação com a informação mais recente.
@@ -15,18 +15,18 @@ Modelo (só informação de antes da rodada):
   - técnico: forma x força do jogo (gols esperados a favor e contra, contra a média do time);
   - só quem está como titular na escalação provável/confirmada (sem escalação publicada do jogo: quem foi
     titular em 3 dos últimos 5 jogos); lesionado fica fora (o do elenco só sem escalação publicada), e suspenso pelos cartões também (vermelho no último jogo
-    do time, ou o 5º/10º/15º amarelo nele, sem contar os de jogo com expulsão; acertou ~99% e ~93% nas temporadas
-    25/26 e 26/27);
+    do time, ou o amarelo que suspende em cada liga, ver suspende_amarelo; sem contar os de jogo com expulsão);
   - em cima disso, uma regressão por grupo de posição (G, L+Z, M, A, T) com a estimativa base, xG e xA esperados,
     preço e chance de SG, treinada nas rodadas já encerradas (titulares); com menos de MIN_TREINO linhas no grupo,
-    fica a estimativa base;
+    fica a estimativa base. A Champions tem poucas rodadas: treina também com as outras ligas (TREINO_EXTRA);
   - escolha por pontos esperados + PESO_VALORIZACAO x a valorização esperada (conta do MPV com os pontos esperados);
   - melhor time dentro do patrimônio do Claude FC (programação inteira, scipy; sem scipy, busca por trocas), em todas
-    as formações, com no máximo MAX_DEFENSORES_POR_TIME defensores do mesmo clube; capitão = maior esperado;
+    as formações, com no máximo MAX_DEFENSORES_POR_TIME defensores do mesmo clube (sem limite na semifinal e na final
+    da Champions, com 4 clubes ou menos); capitão = maior esperado;
     reservas = melhor de cada posição até o preço do titular mais barato dela; luxo = o reserva de maior esperado.
 
 Testado rodada a rodada (cada uma prevista só com as anteriores), nas rodadas 8 a 15 da La Liga 26/27 e 8 a 38 da
-25/26. Ficaram de fora porque não ganharam: treinar com a temporada anterior, ritmos de scouts como variáveis,
+25/26, 8 a 15 e 8 a 38 da Premier, e 5 a 17 da Champions 25/26. Ficaram de fora porque não ganharam: treinar com a temporada anterior, ritmos de scouts como variáveis,
 mais peso na forma recente, limite de 3 jogadores por clube, capitão pelo "teto" e cercar o ataque de um time.
 
 A escalação é segredo do Claude FC: o script não mostra nem registra os jogadores (só que salvou e o custo).
@@ -66,6 +66,11 @@ PESO_ADV_PASSADO = 0.5   # quanto descontar do adversário de cada jogo passado 
 PESO_ODDS = 0.5     # peso das odds contra o do modelo nos gols esperados (média geométrica). Testado contra 0: errou menos os
                     # pontos dos jogadores em 29 de 40 rodadas (6/9 de 26/27, 23/31 de 25/26); pontos do time, dentro da
                     # margem de erro (-0,5 em 26/27, +2,3 em 25/26)
+MEDIA_MINIMA = 1.0  # média de pontos a partir da qual o rendimento em casa/fora do próprio jogador conta: com média perto
+                    # de zero, a divisão explodia (aconteceu 4 vezes em 26/27, na Premier e na Champions)
+TREINO_EXTRA = {"champions": ("laliga", "premier")}   # ligas que entram também no treino da regressão. Na Champions 25/26
+                    # (rodadas 5 a 17) errou menos que treinar só com ela em 13 de 13 rodadas; nas outras duas, sem ganho
+CLUBES_SEM_LIMITE = 4   # com tão poucos clubes na rodada, o limite de defensores por clube não vale
 MIN_TREINO = 150    # linhas de treino por grupo para usar a regressão; com menos, fica a estimativa base (m0)
 
 
@@ -206,7 +211,7 @@ def preparar(dados, R, est, rod_ev, funcao=None, odds=None):
         forma = .5 * mean(pts) + .5 * mean(pts[-5:])
         base = mean(pts)
         lado = [x for x, a in zip(pts, h) if a.mando == mando]
-        fm = ((sum(lado) / base if base > 0 else 0) + 6 * liga_mando[(p, mando)]) / (len(lado) + 6) if base > 0 \
+        fm = (sum(lado) / base + 6 * liga_mando[(p, mando)]) / (len(lado) + 6) if base > MEDIA_MINIMA \
             else liga_mando[(p, mando)]
         sg = math.exp(-gols_contra(tid, adv, mando)) if defesa else 0.0
         if p == "T":
@@ -252,13 +257,11 @@ def mapa_jogos(r):
     return jogos
 
 
-def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None):
-    """Regressão (ridge, por grupo de posição) dos pontos reais nas variáveis de antes de cada rodada
-    encerrada: só titulares (e técnicos). Devolve {grupo: (coeficientes, médias, desvios)}."""
+def juntar_linhas(linhas, dados, vale, est, rod_ev, funcao=None, odds=None):
+    """Acrescenta em linhas {grupo: (X, y)} os titulares (e técnicos) das rodadas encerradas em que vale(rodada)."""
     titular = {(l["event_id"], int(l["player_id"])): l.get("titular") == "True" for l in est}
-    linhas = defaultdict(lambda: ([], []))
     for r in dados.rodadas:
-        if r.numero >= r_alvo.numero or r.status != "encerrada":
+        if r.status != "encerrada" or not vale(r):
             continue
         feat = preparar(dados, r.numero, est, rod_ev, funcao, odds)
         if not feat:
@@ -276,6 +279,20 @@ def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None):
                 X, y = linhas[GRUPO[p]]
                 X.append([1.0] + [f[v] for v in VARIAVEIS])
                 y.append(a.pontos)
+
+
+def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None, liga=None, agora=None):
+    """Regressão (ridge, por grupo de posição) dos pontos reais nas variáveis de antes de cada rodada
+    encerrada: só titulares (e técnicos). Devolve {grupo: (coeficientes, médias, desvios)}."""
+    linhas = defaultdict(lambda: ([], []))
+    juntar_linhas(linhas, dados, lambda r: r.numero < r_alvo.numero, est, rod_ev, funcao, odds)
+    for outra in TREINO_EXTRA.get(liga, ()):       # só as rodadas que acabaram antes de esta começar, sem odds (a Champions não tem)
+        pasta = P.RAIZ / P.LIGAS[outra]["dados"]
+        if not (pasta / "partidas.csv").exists():
+            continue
+        d = P.carregar(pasta, agora, liga=outra, congelar=False)
+        juntar_linhas(linhas, d, lambda r: r.fim < r_alvo.inicio, P.ler_csv(pasta / "estatisticas_jogadores.csv"),
+                      {j["event_id"]: r.numero for r in d.rodadas for j in [*r.jogos, *r.fora]}, funcoes(d, pasta))
     coefs = {}
     for g, (X, y) in linhas.items():
         if len(y) < MIN_TREINO:
@@ -291,9 +308,18 @@ def treinar(dados, r_alvo, est, rod_ev, funcao=None, odds=None):
     return coefs
 
 
-def suspensos(dados, r):
-    """Quem deve cumprir suspensão na rodada r pelos cartões das rodadas anteriores (La Liga: 1 jogo pelo vermelho,
-    e pelo 5º, 10º, 15º... amarelo). Só conta se o cartão foi no último jogo do time (se ele já cumpriu, não pega)."""
+def suspende_amarelo(liga, n, rodada):
+    """O n-ésimo amarelo, levado nesta rodada, suspende? Conferido com quem jogou a partida seguinte: La Liga 5 de 146
+    jogaram; Premier 0 de 37. Na Champions o 3º amarelo suspendia em 25/26 (2 de 37), mas em 26/27 6 de 7 jogaram:
+    lá só o vermelho conta, e o resto fica para a escalação publicada."""
+    if liga == "premier":
+        return (n == 5 and rodada <= 19) or (n == 10 and rodada <= 32) or n == 15
+    return liga != "champions" and n % 5 == 0
+
+
+def suspensos(dados, r, liga="laliga"):
+    """Quem deve cumprir suspensão na rodada r pelos cartões das rodadas anteriores (1 jogo pelo vermelho e pelo amarelo
+    que suspende na liga). Só conta se o cartão foi no último jogo do time (se ele já cumpriu, não pega)."""
     ult_time = defaultdict(int)
     hist = defaultdict(list)
     for a in sorted((a for a in dados.atuacoes if a.rodada < r), key=lambda a: a.rodada):
@@ -306,18 +332,18 @@ def suspensos(dados, r):
             continue
         # amarelos de um jogo em que ele foi expulso (2º amarelo) não contam para o acúmulo, como na Espanha
         amarelos = sum(a.scouts.get("CA", 0) for a in h if not a.scouts.get("CV"))
-        if u.scouts.get("CV") or (u.scouts.get("CA") and amarelos % 5 == 0):
+        if u.scouts.get("CV") or (u.scouts.get("CA") and suspende_amarelo(liga, amarelos, u.rodada)):
             sus.add(pid)
     return sus
 
 
-def candidatos(dados, r, pasta):
+def candidatos(dados, r, pasta, liga="laliga", agora=None):
     """Pontos esperados de cada jogador que deve jogar na rodada r: {posição: [dict]} (melhores primeiro)."""
     est = P.ler_csv(pasta / "estatisticas_jogadores.csv")
     rod_ev = {j["event_id"]: rr.numero for rr in dados.rodadas for j in [*rr.jogos, *rr.fora]}
     funcao = funcoes(dados, pasta)
     odds = ler_odds(dados, pasta)
-    coefs = treinar(dados, r, est, rod_ev, funcao, odds)
+    coefs = treinar(dados, r, est, rod_ev, funcao, odds, liga, agora)
     feat = preparar(dados, r.numero, est, rod_ev, funcao, odds)
     if not feat:
         return {}
@@ -331,7 +357,7 @@ def candidatos(dados, r, pasta):
     ultimos = defaultdict(list)
     for a in sorted((a for a in dados.atuacoes if a.rodada < r.numero), key=lambda a: a.rodada):
         ultimos[a.player_id].append(a.minutos)
-    sus = suspensos(dados, r.numero)
+    sus = suspensos(dados, r.numero, liga)
     cand = defaultdict(list)
     for pid, j in dados.jogadores.items():
         # "lesionado" do elenco (refeito a cada 72 h) só vale sem escalação publicada, que é mais nova
@@ -414,9 +440,10 @@ def melhor_time(cand, orcamento):
     return melhor
 
 
-def melhor_time_exato(cand, orcamento):
+def melhor_time_exato(cand, orcamento, limite=None):
     """O mesmo que melhor_time, mas exato (programação inteira, scipy): formação, orçamento e capitão de uma vez.
-    ~0,3 s por time (a busca por trocas leva ~7 s e ficava ~0,2 ponto esperado abaixo do ótimo)."""
+    ~0,3 s por time (a busca por trocas leva ~7 s e ficava ~0,2 ponto esperado abaixo do ótimo).
+    limite: defensores (G/L/Z) do mesmo clube (padrão: MAX_DEFENSORES_POR_TIME)."""
     import numpy as np
     from scipy.optimize import milp, LinearConstraint, Bounds
     todos = [c for p in cand for c in cand[p]]
@@ -446,7 +473,7 @@ def melhor_time_exato(cand, orcamento):
         for i, c in enumerate(todos):
             if c.get("tid") == t and c["pos"] in "GLZ":
                 r[i] = 1
-        A.append(r); lo.append(-np.inf); hi.append(MAX_DEFENSORES_POR_TIME)
+        A.append(r); lo.append(-np.inf); hi.append(limite or MAX_DEFENSORES_POR_TIME)
     res = milp(obj, constraints=LinearConstraint(np.array(A), lo, hi), integrality=np.ones(nv), bounds=Bounds(0, 1))
     if not res.success: return None
     x = res.x
@@ -473,9 +500,15 @@ def main():
     times = C.ler_times()
     time_ = times.get(NOME_TIME, {"escalacoes": {}})
     orcamento = C.patrimonio(dados, time_, r.numero)
-    cand = candidatos(dados, r, pasta)
+    cand = candidatos(dados, r, pasta, args.liga, agora)
+    if not cand:
+        print(f"{NOME_TIME}: ainda sem jogos para prever a rodada {r.numero}", file=sys.stderr)
+        return 1
+    poucos = len(mapa_jogos(r)) <= CLUBES_SEM_LIMITE
     try:
-        res = melhor_time_exato(cand, orcamento)
+        res = melhor_time_exato(cand, orcamento, 11 if poucos else None)
+        if not res and not poucos:            # não coube com o limite de defensores: tenta sem ele
+            res = melhor_time_exato(cand, orcamento, 11)
     except ImportError:                       # sem scipy: busca por trocas
         res = melhor_time(cand, orcamento)
     if not res:
@@ -495,7 +528,7 @@ def main():
                 luxo = (rv["id"], rv["esp"])
     res = C.salvar_escalacao(dados, NOME_TIME, formacao, capitao, ids, reservas, luxo[0] if luxo else None)
     # só o resumo: a escalação do Claude FC é segredo
-    print(f"{NOME_TIME}: escalação da rodada {res['rodada']} salva (custo C$ {res['custo']:.2f} de "
+    print(f"{NOME_TIME} ({cfg['nome']}): escalação da rodada {res['rodada']} salva (custo C$ {res['custo']:.2f} de "
           f"C$ {res['patrimonio']:.2f}; {len(reservas)} reservas; esperado {esperado:.1f})")
     return 0
 

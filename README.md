@@ -10,7 +10,7 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
 - `servidor.py` + `web/`: interface web local, com contas para os amigos jogarem por VPN.
 - `servidor_automatico.py`: sobe o servidor quando o Windows liga e o reinicia se cair.
 - `claude_fc.py`: "Claude FC", um time do computador que escala sozinho e disputa o ranking.
-- `odds.py`: odds dos jogos da La Liga (football-data.co.uk) viram gols esperados, usados pelo Claude FC.
+- `odds.py`: odds dos jogos da La Liga e da Premier League (football-data.co.uk) viram gols esperados, usados pelo Claude FC.
 
 ## O que tem no site
 
