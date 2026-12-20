@@ -34,3 +34,8 @@ usuarios_*.json
 
 # certificado HTTPS do Tailscale (chave privada): fica só neste PC
 certificados/
+
+# modo viagem: pacotes com o coletor e os dados (só para os amigos, nunca no GitHub)
+viagem.py
+viagem_local.py
+viagem/

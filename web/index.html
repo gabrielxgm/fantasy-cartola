@@ -198,6 +198,9 @@
   .bt-lixeira { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--borda); background: var(--painel2); color: var(--suave);
                 display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
   .bt-lixeira:hover { color: var(--vermelho); border-color: var(--vermelho); }
+  .bt-atualizar:hover { color: var(--verde); border-color: var(--verde); }
+  .bt-atualizar.girando svg { animation: girar .8s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
 
   .so-cel { display: none; }
   .acoes-jog { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
@@ -348,6 +351,7 @@
   .pf-nums { display: flex; justify-content: space-around; margin: 18px auto 0; max-width: 620px; }
   .pf-nums small { display: block; color: var(--suave); letter-spacing: .5px; }
   .pf-nums b { font-size: 24px; }
+  .pf-grafico { max-width: 620px; margin: 18px auto 0; }
   .pf-hist h3 { text-align: center; margin: 22px 0 10px; letter-spacing: .5px; }
   .pf-rods { display: flex; overflow-x: auto; border-bottom: 1px solid var(--borda); }
   .pf-rods button { flex: none; min-width: 52px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--suave); padding: 10px 14px; font-size: 17px; cursor: pointer; }
@@ -461,6 +465,8 @@
     /* campo: 5 figurinhas por linha cabem na tela */
     .fig { --larg: min(84px, calc((100vw - 52px) / 5)); }
     .fig-nome { font-size: 12px; } .fig-val { font-size: 12px; }
+    .fig-val.cap-conta { font-size: 12px; letter-spacing: 0; }
+    .fig-val.cap-conta .cap-base { display: none; }      /* celular: no card do campo, só o total com o ×1,5 */
     .banco-escudos .fig, .escudo-banco { --larg: min(66px, calc((100vw - 60px) / 5)); }
     .escudo-banco { font-size: 17px; }
     .sel-form { font-size: 18px; padding: 6px 4px; }
@@ -575,6 +581,10 @@
               <div class="bt-sub" id="bt-sub"></div>
               <div class="bt-sub" id="contagem"></div>
             </div>
+            <button id="atualizar-esc" class="bt-lixeira bt-atualizar" title="Atualizar pontuação" aria-label="Atualizar pontuação">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg>
+            </button>
             <button id="limpar" class="bt-lixeira" title="Limpar escalação" aria-label="Limpar escalação">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
@@ -714,7 +724,7 @@ const SEM_FOTO = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://
 // parciais (jogos em andamento): marcador e hora da última atualização (o card do campo fica sem o marcador)
 const VIVO = '<span class="vivo" title="parcial: jogo em andamento (provisório até o fim do jogo)"></span>';
 const MULT_TXT = () => "×" + String(S.estado.mult_capitao).replace(".", ",");
-const ptsCapitao = (bruto, total) => `<span class="suave">${n2(bruto)}</span><span class="mult">${MULT_TXT()}</span>${n2(total)}`;
+const ptsCapitao = (bruto, total) => `<span class="cap-base"><span class="suave">${n2(bruto)}</span><span class="mult">${MULT_TXT()}</span></span>${n2(total)}`;
 const horaParcial = iso => iso ? `parcial das ${iso.slice(11, 16)}` : "";
 const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img src="${j.pos === "T" ? `/img/tecnico/${-j.id}` : `/img/jogador/${j.id}`}" alt="" onerror="this.onerror=null;this.src=SEM_FOTO"></div>`;
 const POS_BANCO = ["G", "L", "Z", "M", "A"];
@@ -803,6 +813,23 @@ async function resumoAoReabrir() {
     S.perfil = p; S.perfilTime = t;
     abrirResumoRodada();
   } catch (e) { /* sem resumo: segue a página normal */ }
+}
+
+// botão de atualizar da escalação: relê a rodada, o mercado (situação e preços) e o time, sem recarregar a página
+async function atualizarEscalacao() {
+  const b = $("#atualizar-esc");
+  if (b.disabled) return;
+  b.disabled = true; b.classList.add("girando");
+  try {
+    S.estado = await api("/api/estado");
+    const m = await api("/api/mercado");
+    S.mercado = m.jogadores; S.porId = new Map(S.mercado.map(j => [j.id, j]));
+    await carregarTime();
+  } catch (e) {
+    mostrarMsg("Não deu para atualizar: " + e.message, "erro");
+  } finally {
+    b.disabled = false; b.classList.remove("girando");
+  }
 }
 
 async function carregarTime() {
@@ -977,6 +1004,7 @@ function desenhar() {
       fim ? "" : horaParcial(S.estado.parcial_em)].filter(Boolean).join(" · ") : "Sem escalação nesta rodada";
   }
   $("#contagem").textContent = "";
+  $("#atualizar-esc").style.display = editavel ? "none" : "";
   $("#salvar").disabled = !editavel;
   $("#salvar").style.display = editavel ? "" : "none";
   $("#limpar").disabled = !editavel;
@@ -1155,6 +1183,34 @@ function graficoPontos(hist) {
     s += `<rect x="${M.l + banda * i}" y="${M.t}" width="${banda}" height="${SVG_H - M.t - M.b}" fill="transparent" data-tip="${esc(tip)}"/>`;
   });
   return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="Pontos por rodada">${s}</svg>`;
+}
+
+// perfil: pontos do time em cada rodada jogada (barra mais clara = rodada em andamento, parcial); clicar abre a rodada
+function graficoTime(rodadas) {
+  const vals = rodadas.map(r => r.pontos).filter(v => v != null);
+  const ymin = Math.min(0, ...vals), ymax = Math.max(10, ...vals);
+  const ticks = marcasEixo(ymin, ymax);
+  const passo = ticks.length > 1 ? ticks[1] - ticks[0] : ymax;
+  if (ticks[ticks.length - 1] < ymax - 1e-9) ticks.push(+(ticks[ticks.length - 1] + passo).toFixed(6));   // a maior barra fica abaixo da última linha
+  const lo = Math.min(ymin, ticks[0]), hi = Math.max(ymax, ticks[ticks.length - 1]);
+  const y = escala(lo, hi, SVG_H - M.b, M.t);
+  const banda = (SVG_W - M.l - M.r) / Math.max(rodadas.length, 1), w = Math.min(28, banda * 0.6);
+  const cada = Math.ceil(rodadas.length / 12);          // muitas rodadas: rótulo de uma em cada tantas, contando da última
+  let s = ticks.map(v => `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grade)" stroke-width="1"/>
+    <text x="${M.l - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("pt-BR")}</text>`).join("");
+  s += `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--suave)" stroke-width="1"/>`;
+  rodadas.forEach((r, i) => {
+    const cx = M.l + banda * i + banda / 2, parcial = r.status !== "encerrada";
+    if ((rodadas.length - 1 - i) % cada === 0) s += `<text x="${cx}" y="${SVG_H - 8}" text-anchor="middle">R${r.rodada}</text>`;
+    if (r.pontos != null) {
+      s += `<path d="${barraArredondada(cx - w / 2, y(0), y(r.pontos), w, 4)}" fill="var(--serie)"${parcial ? ' fill-opacity=".45"' : ""}/>`;
+    } else {
+      s += `<text x="${cx}" y="${y(0) - 5}" text-anchor="middle">–</text>`;
+    }
+    const tip = `Rodada ${r.rodada}\n${r.pontos == null ? "sem escalação" : `${n2(r.pontos)} pts${parcial ? " (parcial)" : ""}`}`;
+    s += `<rect x="${M.l + banda * i}" y="${M.t}" width="${banda}" height="${SVG_H - M.t - M.b}" fill="transparent" data-tip="${esc(tip)}"${r.pontos != null ? ` data-pfrod="${r.rodada}" style="cursor:pointer"` : ""}/>`;
+  });
+  return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="Pontuação do time por rodada">${s}</svg>`;
 }
 
 function graficoPreco(hist, precoAtual) {
@@ -1450,12 +1506,13 @@ async function carregarPerfil(rodada, outro) {
         <div><small>TOTAL</small><b>${n2(p.total)}</b></div>
       </div>
     </div>
+    ${p.rodadas.some(r => r.pontos != null) ? `<div class="grafico pf-grafico"><h4>Pontuação por rodada</h4>${graficoTime(p.rodadas)}</div>` : ""}
     <div class="pf-hist">
       <h3>HISTÓRICO DE ESCALAÇÃO POR RODADA</h3>
       <div class="pf-rods">${p.rodadas.map(r => `<button data-pfrod="${r.rodada}" class="${r.rodada === rod ? "ativo" : ""}"
         ${r.pontos == null ? "disabled title='sem escalação'" : ""}>${r.rodada}</button>`).join("") || '<span class="suave" style="padding:10px">Nenhuma rodada jogada ainda.</span>'}</div>
       ${t?.escondida ? '<p class="suave" style="text-align:center">A escalação desta rodada só aparece quando o mercado fechar.</p>' : ""}
-      ${e ? `<div class="pf-rodada"><div>PONTUAÇÃO DA RODADA${t.status === "em andamento" ? " (parcial)" : ""}</div><b>${n2(e.total)}</b>
+      ${e ? `<div class="pf-rodada"><div>PONTUAÇÃO DA RODADA</div><b>${n2(e.total)}</b>
           <button class="pf-btn" id="pf-resumo">RESUMO DA RODADA</button></div>
         <div class="pf-lista">${listaPerfil(e)}</div>` : ""}
     </div>`;
@@ -1953,6 +2010,7 @@ $("#mp-limpar-filtros").addEventListener("click", () => {
 });
 ["#f-pos", "#f-max"].forEach(id => $(id).addEventListener("change", contarFiltros));
 $("#f-status").addEventListener("click", contarFiltros);
+$("#atualizar-esc").addEventListener("click", atualizarEscalacao);
 $("#limpar").addEventListener("click", () => {
   if ((S.escalados.length || Object.values(S.reservas).some(Boolean)) && !confirm("Limpar a escalação inteira?")) return;
   S.escalados = []; S.capitao = null; S.reservas = bancoVazio(); S.luxo = null; S.alvo = null;

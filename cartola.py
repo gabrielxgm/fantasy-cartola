@@ -155,15 +155,24 @@ def escalacao_na_rodada(time, numero):
     return time["escalacoes"][str(max(validas))] if validas else None
 
 
+def quem_valoriza(linhas):
+    """player_ids que valorizam o patrimônio na rodada (linhas de pontos_time): os titulares que ficaram e os reservas
+    que entraram no lugar de alguém (comum ou de luxo). O titular que saiu não conta, como no Cartola."""
+    return [l["pid"] for l in linhas if (l["papel"] == "titular" and not l.get("substituido_por"))
+            or (l["papel"] == "reserva" and l.get("entrou_no_lugar_de"))]
+
+
 def patrimonio(dados, time, ate_rodada):
-    """Patrimônio no início da rodada: inicial + valorização dos escalados nas rodadas encerradas antes dela."""
+    """Patrimônio no início da rodada: inicial + valorização de quem pontuou pelo time (titulares que ficaram e
+    reservas que entraram) nas rodadas encerradas antes dela."""
     total = P.PATRIMONIO_INICIAL
     for r in dados.rodadas:
         if r.numero >= ate_rodada or r.status != "encerrada":
             continue
         esc = escalacao_na_rodada(time, r.numero)
         if esc:
-            total += sum(dados.variacoes.get(r.numero, {}).get(pid, 0) for pid in esc["jogadores"])
+            var = dados.variacoes.get(r.numero, {})
+            total += sum(var.get(pid, 0) for pid in quem_valoriza(pontos_time(dados, esc, r.numero)[0]))
     return round(total, 2)
 
 
@@ -373,7 +382,8 @@ def salvar_escalacao(dados, nome_time, formacao, capitao, ids, reservas=None, lu
     pedidos = P.FORMACOES[formacao]
     contagem = {pos: sum(1 for i in ids if dados.jogadores[i].posicao == pos) for pos in pedidos}
     if contagem != pedidos:
-        fmt = lambda c: ", ".join(f"{n} {P.POSICOES[p].lower()}{'s' if n > 1 else ''}" for p, n in c.items() if n)
+        plural = lambda s, n: s if n == 1 else s[:-1] + "is" if s.endswith("l") else s + "s"     # lateral -> laterais
+        fmt = lambda c: ", ".join(f"{n} {plural(P.POSICOES[p].lower(), n)}" for p, n in c.items() if n)
         raise ErroEscalacao(f"A formação {formacao} pede {fmt(pedidos)}; a escalação tem {fmt(contagem)}.")
 
     # banco: um reserva por posição, de graça, custando no máximo o titular mais barato da posição

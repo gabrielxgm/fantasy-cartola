@@ -492,15 +492,16 @@ def mpv(dados, pid):
 
 
 def valorizacao_time(dados, esc, r, linhas):
-    """Quanto o patrimônio do time ganha na rodada (só os titulares, como no patrimônio): encerrada, a variação oficial;
-    em andamento, a estimativa de cada titular com os pontos de agora (quem ainda não jogou conta 0). None se aberta."""
+    """Quanto o patrimônio do time ganha na rodada (quem pontuou pelo time: titulares que ficaram e reservas que
+    entraram, como no patrimônio): encerrada, a variação oficial; em andamento, a estimativa de cada um com os pontos
+    de agora (quem ainda não jogou conta 0). None se aberta."""
+    valem = set(C.quem_valoriza(linhas))
     if r.status == "encerrada":
-        return round(sum(dados.variacoes.get(r.numero, {}).get(pid, 0) for pid in esc["jogadores"]), 2)
+        return round(sum(dados.variacoes.get(r.numero, {}).get(pid, 0) for pid in valem), 2)
     if r.status != "em andamento":
         return None
-    titulares = set(esc["jogadores"])
     return round(sum(variacao_estimada(dados, l["pid"], l["bruto"]) for l in linhas
-                     if l["pid"] in titulares and l["bruto"] is not None), 2)
+                     if l["pid"] in valem and l["bruto"] is not None), 2)
 
 
 def variacao_estimada(dados, pid, pontos):
@@ -655,13 +656,14 @@ def api_perfil(dados, q):
         return C.pontos_time(dados, e, r.numero)[1] if e else None
 
     rodadas = [{"rodada": r.numero, "status": r.status, "pontos": pontos(time, r)} for r in jogadas]
-    com_pts = [x for x in rodadas if x["pontos"] is not None]
+    # última pontuação: só rodadas encerradas; total: inclui a parcial da rodada em andamento
+    com_pts = [x for x in rodadas if x["pontos"] is not None and x["status"] == "encerrada"]
     seguinte = (dados.rodada_aberta() or dados.rodada_atual())
     prox = seguinte.numero + (1 if seguinte.status != "aberta" else 0) if seguinte else 1
     resp = {"nome": nome, "clube": time.get("clube"), "criado_em": time.get("criado_em"),
             "patrimonio": C.patrimonio(dados, time, prox),
             "ultima": com_pts[-1]["pontos"] if com_pts else None,
-            "total": round(sum(x["pontos"] for x in com_pts), 2), "rodadas": rodadas, "resumo": None}
+            "total": round(sum(x["pontos"] for x in rodadas if x["pontos"] is not None), 2), "rodadas": rodadas, "resumo": None}
     alvo = dados.rodada(int(q["rodada"])) if q.get("rodada") else (jogadas[-1] if jogadas else None)
     if alvo and C.escalacao_na_rodada(time, alvo.numero) and pode_ver_escalacao(q.get("__usuario"), nome, alvo):
         outros = [t for t in times.values() if C.escalacao_na_rodada(t, alvo.numero)]

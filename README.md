@@ -24,7 +24,7 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
   trocas do banco (o reserva que entrou fica no lugar do titular, com seta); ao lado da pontuação, quanto o time
   valoriza na rodada (estimativa com os pontos de agora).
 - **Mercado**: preço, variação, MPV (mínimo para valorizar), média, última pontuação e próximo jogo, com filtros.
-- **Pontuação**, **Ranking**, **Perfil** (histórico de escalação e resumo de cada rodada) e **Rodadas** (jogos e
+- **Pontuação**, **Ranking**, **Perfil** (gráfico dos pontos por rodada, histórico de escalação e resumo de cada rodada) e **Rodadas** (jogos e
   resumo de cada jogo com a pontuação de cada jogador).
 - **Parciais ao vivo**: pontos provisórios dos jogos em andamento, com bolinha vermelha enquanto o jogo rola.
 - App instalável no celular (PWA).
