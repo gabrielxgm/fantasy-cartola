@@ -48,7 +48,7 @@ se ele cair para 0 ou menos); a reserva de luxo espera o resultado oficial.
 
 Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão e La Liga), com a
 pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um time em
-cada liga. Liga com `em_preparo` (hoje, a Premier League) não aparece no site até os dados estarem prontos.
+cada liga. Liga com `em_preparo` não aparece no site até os dados estarem prontos.
 Champions agrupa as rodadas por data; liga de pontos corridos usa a coluna `rodada` do `partidas.csv`.
 
 ```bash

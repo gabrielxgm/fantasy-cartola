@@ -36,7 +36,7 @@ LIGAS = {
                "times": "times_laliga.json", "rodadas": "numero",
                "valendo_desde": "2026-12-12 14:30"},   # rodada 16 a partir de Málaga x Barcelona
     "premier": {"nome": "Premier League", "torneio": 17, "dados": "dados_premier", "anterior": "dados_premier_2526",
-                "times": "times_premier.json", "rodadas": "numero", "em_preparo": True, "mapas": False},
+                "times": "times_premier.json", "rodadas": "numero", "mapas": False},
 }
 LIGA_PADRAO = "champions"
 
