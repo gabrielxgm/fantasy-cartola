@@ -59,6 +59,12 @@ VARIAVEIS = ("m0", "xg", "xa", "preco", "sg")
 RIDGE = 0.01        # regularização (com as variáveis padronizadas)
 PESO_VALORIZACAO = 1.0   # escolhe por pontos esperados + este peso x valorização esperada (C$). Na temporada
                          # simulada (rodadas 8 a 15): mesmos pontos que só por pontos e ~C$ 26 a mais de patrimônio
+# Hack do goleiro (pedido do usuário, 21/12/2026): titular = goleiro que com certeza não joga (suspenso, fora na escalação
+# publicada, lesionado sem escalação publicada ou clube sem jogo) e o goleiro de verdade no banco, custando no máximo o
+# titular: ele entra se fizer mais de 0 (o negativo vira 0) e, pela regra de 20/12/2026, valoriza ao entrar. Teste em 77
+# rodadas (La Liga e Premier, 25/26 e 26/27; "lesionado" aproximado por fora dos 2 últimos jogos): 0,00 ± 0,20 ponto
+# por rodada. Não ganha nem perde; o otimizador usa quando o ganho esperado paga o dinheiro parado no titular.
+HACK_GOLEIRO = True
 MAX_DEFENSORES_POR_TIME = 2   # goleiro + laterais + zagueiros do mesmo clube (o SG é um evento só: não empilhar).
                               # Testado: mesmos pontos (+1,1 em 26/27, -0,1 em 31 rodadas de 25/26), menos variação
 PESO_ADV_PASSADO = 0.5   # quanto descontar do adversário de cada jogo passado (0 = nada, 1 = tudo). Testado contra 0:
@@ -403,6 +409,54 @@ def candidatos(dados, r, pasta, liga="laliga", agora=None):
     return cand
 
 
+def negativo_esperado(m, s):
+    """E[max(0, -X)] com X ~ Normal(m, s): quanto o hack do goleiro ganha, em média, ao trocar o negativo por 0."""
+    z = m / s
+    return s * math.exp(-z * z / 2) / math.sqrt(2 * math.pi) - m * (1 - 0.5 * (1 + math.erf(z / math.sqrt(2))))
+
+
+def goleiros_fora(dados, r, pasta, liga):
+    """{player_id: preço} dos goleiros que com certeza não jogam a rodada r: suspensos pelos cartões, fora na escalação
+    publicada, lesionados no elenco sem escalação publicada do time, ou de clube sem jogo na rodada."""
+    jogos = mapa_jogos(r)
+    eventos = {j["event_id"] for j in r.jogos}
+    situacao, publicadas = {}, set()
+    for l in P.ler_csv(pasta / "escalacoes_provaveis.csv"):
+        if l["event_id"] in eventos:
+            situacao[int(l["player_id"])] = l["situacao"]
+            publicadas.add(int(l["time_id"]))
+    sus = suspensos(dados, r.numero, liga)
+    precos = dados.precos.get(r.numero, {})
+    fora = {}
+    for pid, j in dados.jogadores.items():
+        if j.posicao != "G" or not precos.get(pid):
+            continue
+        if (j.time_id not in jogos or pid in sus or situacao.get(pid) == "fora"
+                or (j.lesionado and j.time_id not in publicadas)):
+            fora[pid] = precos[pid]
+    return fora
+
+
+def com_hack_goleiro(dados, r, pasta, liga, cand):
+    """Os candidatos mais os pares do hack do goleiro: para cada goleiro de verdade, o goleiro "fora" mais barato que
+    custe pelo menos o preço dele. O par conta os pontos esperados do de verdade mais o negativo que vira 0, custa o
+    preço do de fora e conta no limite de defensores pelo clube do de verdade."""
+    fora = sorted((p, pid) for pid, p in goleiros_fora(dados, r, pasta, liga).items())
+    gols = [a.pontos for a in dados.atuacoes if a.minutos >= 60 and dados.jogadores.get(a.player_id)
+            and dados.jogadores[a.player_id].posicao == "G"]
+    if not fora or len(gols) < 30:
+        return cand
+    s = float(np.std(gols))
+    pares = []
+    for g in cand.get("G", []):
+        b = next(((p, pid) for p, pid in fora if p >= g["preco"] - 1e-9 and pid != g["id"]), None)
+        if b:
+            ganho = negativo_esperado(g["esp"], s)
+            pares.append({**g, "id": ("hack", b[1], g["id"]), "preco": b[0], "esp": g["esp"] + ganho,
+                          "obj": g["obj"] + ganho, "hack": (b[1], g["id"])})
+    return {**cand, "G": cand.get("G", []) + pares}
+
+
 def melhor_time(cand, orcamento):
     """(objetivo, formação, titulares) que maximiza o objetivo dentro do orçamento: soma de "obj" (pontos esperados
     + peso x valorização esperada; sem "obj", só os pontos) + o bônus do capitão sobre os pontos esperados."""
@@ -458,7 +512,7 @@ def melhor_time_exato(cand, orcamento, limite=None):
     from scipy.optimize import milp, LinearConstraint, Bounds
     todos = [c for p in cand for c in cand[p]]
     n = len(todos); forms = list(P.FORMACOES.items()); F = len(forms)
-    jog = [i for i, c in enumerate(todos) if c["pos"] != "T"]
+    jog = [i for i, c in enumerate(todos) if c["pos"] != "T" and not c.get("hack")]   # o par do hack não é capitão
     nv = n + len(jog) + F                      # x (titular), cap (capitão), f (formação)
     obj = np.zeros(nv)
     for i, c in enumerate(todos): obj[i] = -c.get("obj", c["esp"])
@@ -516,20 +570,28 @@ def main():
         return 1
     poucos = len(mapa_jogos(r)) <= CLUBES_SEM_LIMITE
     try:
-        res = melhor_time_exato(cand, orcamento, 11 if poucos else None)
+        cand_x = com_hack_goleiro(dados, r, pasta, args.liga, cand) if HACK_GOLEIRO else cand
+        res = melhor_time_exato(cand_x, orcamento, 11 if poucos else None)
         if not res and not poucos:            # não coube com o limite de defensores: tenta sem ele
-            res = melhor_time_exato(cand, orcamento, 11)
+            res = melhor_time_exato(cand_x, orcamento, 11)
     except ImportError:                       # sem scipy: busca por trocas
         res = melhor_time(cand, orcamento)
     if not res:
         print(f"{NOME_TIME}: não achei escalação possível na rodada {r.numero}", file=sys.stderr)
         return 1
     _, formacao, titulares = res
-    esperado = sum(c["esp"] for c in titulares) + (P.MULT_CAPITAO - 1) * max(c["esp"] for c in titulares if c["pos"] != "T")
-    ids = [c["id"] for c in titulares]
-    capitao = max((c for c in titulares if c["pos"] != "T"), key=lambda c: c["esp"])["id"]
+    esperado = sum(c["esp"] for c in titulares) + (P.MULT_CAPITAO - 1) * max(c["esp"] for c in titulares
+                                                                           if c["pos"] != "T" and not c.get("hack"))
+    capitao = max((c for c in titulares if c["pos"] != "T" and not c.get("hack")), key=lambda c: c["esp"])["id"]
+    hack = next((c["hack"] for c in titulares if c.get("hack")), None)
     reservas, luxo = {}, None
+    if hack:                                  # titular = o goleiro que não joga; o de verdade fica de reserva
+        titulares = [{**c, "id": hack[0]} if c.get("hack") else c for c in titulares]
+        reservas["G"] = hack[1]
+    ids = [c["id"] for c in titulares]
     for p in sorted({c["pos"] for c in titulares if c["pos"] != "T"}, key="GLZMA".index):
+        if p in reservas:
+            continue
         teto = min(c["preco"] for c in titulares if c["pos"] == p)
         rv = next((c for c in cand[p] if c["id"] not in ids and c["preco"] <= teto + 1e-9), None)
         if rv:

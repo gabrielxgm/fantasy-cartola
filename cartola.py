@@ -371,8 +371,10 @@ def salvar_escalacao(dados, nome_time, formacao, capitao, ids, reservas=None, lu
     nome_time = (nome_time or "").strip()
     if not nome_time:
         raise ErroEscalacao("Dê um nome ao time.")
-    if len(ids) != 12 or len(set(ids)) != 12:
-        raise ErroEscalacao(f"Escale 11 jogadores e 1 técnico, todos diferentes (há {len(ids)}, {len(set(ids))} distintos).")
+    if len(set(ids)) != len(ids):
+        raise ErroEscalacao("Há jogador repetido na escalação.")
+    if len(ids) != 12:
+        raise ErroEscalacao("Escale 11 jogadores e 1 técnico.")
     faltando = [i for i in ids if i not in dados.jogadores]
     if faltando:
         raise ErroEscalacao(f"IDs não encontrados no mercado: {faltando}")

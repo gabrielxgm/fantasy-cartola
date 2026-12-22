@@ -68,7 +68,8 @@ Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada a
 modelo de pontos esperados treinado nas rodadas já encerradas: forma do jogador em cada scout, o que o adversário
 cede à função dele, chance de sair sem sofrer gol, xG/xA, preço e valorização esperada (precisa de `numpy`; `scipy`
 deixa a escolha exata). Com o `odds.csv` (opcional, `python odds.py --liga laliga`, precisa de `scipy`), os gols esperados
-misturam o modelo com as odds de antes do jogo. Cada ideia nova passa antes por um teste rodada a rodada em duas temporadas. O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
+misturam o modelo com as odds de antes do jogo. Quando compensa, usa o "hack do goleiro": um goleiro que com certeza não
+joga (suspenso ou lesionado) como titular e o de verdade no banco, que só entra se pontuar mais de 0. Cada ideia nova passa antes por um teste rodada a rodada em duas temporadas. O script não mostra a escalação, só que salvou: `python claude_fc.py [--liga champions]`.
 
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o
 `servidor_automatico.py`, padrão o do Tailscale).

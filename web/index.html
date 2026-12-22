@@ -358,8 +358,8 @@
   .pf-rods button.ativo { color: var(--texto, #fff); border-bottom-color: #fff; font-weight: 700; }
   .pf-rods button:disabled { opacity: .35; cursor: default; }
   .pf-rodada { background: var(--painel2); text-align: center; padding: 16px; }
-  .pf-rodada b { display: block; font-size: 30px; margin: 4px 0 4px; }
-  .pf-pontuados { margin-bottom: 12px; }
+  .pf-rodada b { display: block; font-size: 30px; margin: 4px 0 12px; }
+  .pf-pontuados { margin: -8px 0 12px; }
   .pf-btn { background: #fff; color: #111; border: 0; border-radius: 4px; padding: 10px 30px; font-weight: 700; cursor: pointer; width: min(420px, 90%); }
   .pf-lista h4 { text-align: center; margin: 20px 0 10px; letter-spacing: .5px; }
   .pf-card { display: flex; align-items: center; gap: 14px; background: var(--painel2); border-radius: 10px; padding: 10px 14px; margin: 0 auto 8px; max-width: 620px; position: relative; overflow: hidden; }
@@ -1519,7 +1519,7 @@ async function carregarPerfil(rodada, outro) {
         ${r.pontos == null ? "disabled title='sem escalação'" : ""}>${r.rodada}</button>`).join("") || '<span class="suave" style="padding:10px">Nenhuma rodada jogada ainda.</span>'}</div>
       ${t?.escondida ? '<p class="suave" style="text-align:center">A escalação desta rodada só aparece quando o mercado fechar.</p>' : ""}
       ${e ? `<div class="pf-rodada"><div>PONTUAÇÃO DA RODADA</div><b>${n2(e.total)}</b>
-          <div class="suave pf-pontuados">${pontuados(e)}/12 jogadores pontuados</div>
+          ${t.status === "em andamento" ? `<div class="suave pf-pontuados">${pontuados(e)}/12 jogadores pontuados</div>` : ""}
           <button class="pf-btn" id="pf-resumo">RESUMO DA RODADA</button></div>
         <div class="pf-lista">${listaPerfil(e)}</div>` : ""}
     </div>`;
