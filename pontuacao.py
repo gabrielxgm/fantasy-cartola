@@ -382,6 +382,9 @@ class Dados:
     # event_id -> {"confirmada": bool, "jogadores": {player_id: (situação, motivo)}}
     # situação: titular, reserva, fora ou dúvida. Jogador do time fora da lista = não relacionado
     provaveis: dict = field(default_factory=dict)
+    # chance de começar jogando segundo o futbolfantasy.com (só La Liga, probabilidades_ff.csv, futbolfantasy.py):
+    # event_id -> {player_id: {"prob": 0-100, "titular": no 11 provável do site, "atualizado_em"}}
+    chances: dict = field(default_factory=dict)
     # parciais dos jogos em andamento (partidas_ao_vivo.csv + estatisticas_ao_vivo.csv): provisórias, só para
     # acompanhar a rodada. Não entram em atuacoes, média, preço, valorização nem no fechamento da rodada
     parciais: dict = field(default_factory=dict)       # rodada -> {player_id: pontos parciais}
@@ -967,6 +970,7 @@ def carregar(pasta=None, agora=None, forcar_mercado=False, temporada_anterior=Tr
         pr[a.player_id] = round(pr.get(a.player_id, 0) + a.pontos, 2)
     dados.anterior = medias_temporada_anterior(RAIZ / cfg["anterior"], cfg["chave"]) if temporada_anterior else {}
     dados.provaveis = ler_provaveis(pasta, partidas)
+    dados.chances = ler_chances(pasta, partidas, agora)
     ler_parciais(dados, pasta, rodada_do_jogo, tecnico_do_jogo, atual, agora)
     calcular_precos(dados)
     return dados
@@ -1018,6 +1022,19 @@ def ler_parciais(dados, pasta, rodada_do_jogo, tecnico_do_jogo, atual, agora):
     for a in atu:
         pr = dados.parciais.setdefault(a.rodada, {})
         pr[a.player_id] = round(pr.get(a.player_id, 0) + a.pontos, 2)
+
+
+def ler_chances(pasta, partidas, agora=None):
+    """Chances do futbolfantasy dos jogos que ainda não terminaram (com --agora, só as buscadas até ali)."""
+    abertos = {p["event_id"] for p in partidas if p["status"] in ("agendado", "ao vivo")}
+    lim = agora.strftime("%Y-%m-%d %H:%M") if agora else None
+    out = {}
+    for l in ler_csv(Path(pasta) / "probabilidades_ff.csv"):
+        if l["event_id"] not in abertos or not l["player_id"] or (lim and l["atualizado_em"] > lim):
+            continue
+        out.setdefault(l["event_id"], {})[int(l["player_id"])] = {
+            "prob": int(l["probabilidade"]), "titular": l["onze_ff"] == "titular", "atualizado_em": l["atualizado_em"]}
+    return out
 
 
 def ler_provaveis(pasta, partidas):
