@@ -567,8 +567,6 @@ def api_mercado(dados, q):
     pts_ultima = dados.pontos_rodada.get(ultima.numero, {}) if ultima else {}
     idx = por_jogador(dados)
     escalacoes = C.escalacoes_da_rodada(dados, r, CONFIG["agora"] or datetime.now()) if r and r.status != "encerrada" else {}
-    # chance de começar segundo o futbolfantasy (só La Liga); vale para o "provável" só sem escalação do SofaScore
-    chances = C.chances_da_rodada(dados, r, CONFIG["agora"] or datetime.now()) if r and r.status != "encerrada" else {}
     lista = []
     for j in dados.jogadores.values():
         atu = sorted(idx.get(j.player_id, []), key=lambda a: a.rodada)
@@ -581,8 +579,7 @@ def api_mercado(dados, q):
                       "mpv": mpv(dados, j.player_id),
                       "media": round(mean(pts), 2) if pts else 0, "jogos": len(pts),
                       "total": round(sum(pts), 2), "ultima": pts_ultima.get(j.player_id),
-                      "proximo": prox.get(j.time_id), "provavel": provavel, "escalacao": esc,
-                      "chance": chances.get(j.player_id)})
+                      "proximo": prox.get(j.time_id), "provavel": provavel, "escalacao": esc})
     return {"rodada": r.numero if r else None, "ultima_encerrada": ultima.numero if ultima else None,
             "jogadores": lista}
 

@@ -100,23 +100,6 @@ def escalacoes_da_rodada(dados, rodada, agora=None):
     return res
 
 
-def chances_da_rodada(dados, rodada, agora=None):
-    """player_id -> {"prob", "titular", "atualizado_em"}: chance de começar jogando no jogo da rodada, segundo o
-    futbolfantasy.com (só La Liga). Como nas escalações, com `agora` o jogo que já começou não entra."""
-    if not rodada or not dados.chances:
-        return {}
-    res = {}
-    for jg in rodada.jogos:
-        if agora and jg["data"] and P.data(jg["data"]) <= agora:
-            continue
-        times = {int(jg["mandante_id"]), int(jg["visitante_id"])}
-        for pid, c in dados.chances.get(jg["event_id"], {}).items():
-            j = dados.jogadores.get(pid)
-            if j and j.time_id in times:
-                res[pid] = c
-    return res
-
-
 def achar_jogador(dados, texto):
     if str(texto).lstrip("-").isdigit():   # técnicos têm id negativo
         j = dados.jogadores.get(int(texto))
