@@ -19,7 +19,7 @@ Modelo (só informação de antes da rodada):
   - em cima disso, uma regressão por grupo de posição (G, L+Z, M, A, T) com a estimativa base, xG e xA esperados,
     preço e chance de SG, treinada nas rodadas já encerradas (titulares); com menos de MIN_TREINO linhas no grupo,
     fica a estimativa base. A Champions tem poucas rodadas: treina também com as outras ligas (TREINO_EXTRA);
-  - escolha por pontos esperados + PESO_VALORIZACAO x a valorização esperada (conta do MPV com os pontos esperados);
+  - escolha por pontos esperados + PESO_VALORIZACAO x a valorização esperada (conta do MPV com os pontos esperados; 0 na última rodada);
   - melhor time dentro do patrimônio do Claude FC (programação inteira, scipy; sem scipy, busca por trocas), em todas
     as formações, com no máximo MAX_DEFENSORES_POR_TIME defensores do mesmo clube (sem limite na semifinal e na final
     da Champions, com 4 clubes ou menos); capitão = maior esperado;
@@ -58,7 +58,9 @@ GRUPO = {"G": "G", "L": "D", "Z": "D", "M": "M", "A": "A", "T": "T"}   # uma reg
 VARIAVEIS = ("m0", "xg", "xa", "preco", "sg")
 RIDGE = 0.01        # regularização (com as variáveis padronizadas)
 PESO_VALORIZACAO = 1.0   # escolhe por pontos esperados + este peso x valorização esperada (C$). Na temporada
-                         # simulada (rodadas 8 a 15): mesmos pontos que só por pontos e ~C$ 26 a mais de patrimônio
+                         # simulada (rodadas 8 a 15): mesmos pontos que só por pontos e ~C$ 26 a mais de patrimônio.
+                         # 24/12/2026, 79 rodadas com patrimônio: peso 0 −1,1 ± 1,6 ponto por rodada, 0,5 +0,2 ± 1,1 (ficou 1).
+                         # Na última rodada da temporada vale 0 (ultima_rodada; pedido do usuário, 24/12/2026).
 # Hack do goleiro (pedido do usuário, 21/12/2026): titular = goleiro que com certeza não joga (suspenso, fora na escalação
 # publicada, lesionado sem escalação publicada ou clube sem jogo) e o goleiro de verdade no banco, custando no máximo o
 # titular: ele entra se fizer mais de 0 (o negativo vira 0) e, pela regra de 20/12/2026, valoriza ao entrar. Teste em 77
@@ -353,8 +355,18 @@ def suspensos(dados, r, liga="laliga"):
     return sus
 
 
+def ultima_rodada(dados, r, liga):
+    """A rodada r é a última da temporada? Liga de pontos corridos: a de maior número do calendário (já vem inteiro);
+    Champions: a da final (o mata-mata só aparece depois do sorteio, então não dá para usar a de maior número)."""
+    if P.LIGAS.get(liga, {}).get("rodadas") == "numero":
+        return r.numero == max(rr.numero for rr in dados.rodadas)
+    return any(j.get("fase") == "Final" for j in r.jogos)
+
+
 def candidatos(dados, r, pasta, liga="laliga", agora=None):
     """Pontos esperados de cada jogador que deve jogar na rodada r: {posição: [dict]} (melhores primeiro)."""
+    # na última rodada da temporada a valorização não serve para nada (não há rodada seguinte para gastar)
+    peso_val = 0.0 if ultima_rodada(dados, r, liga) else PESO_VALORIZACAO
     est = P.ler_csv(pasta / "estatisticas_jogadores.csv")
     rod_ev = {j["event_id"]: rr.numero for rr in dados.rodadas for j in [*rr.jogos, *rr.fora]}
     funcao = funcoes(dados, pasta)
@@ -401,7 +413,7 @@ def candidatos(dados, r, pasta, liga="laliga", agora=None):
                                  dados.ordem_rodada.get(r.numero, 1), dados.preco_antes_estreia.get(pid),
                                  dados.ultima_variacao.get(pid, 0.0))
         var = P.variacao_preco(f["preco"], bruto)
-        cand[p].append({"id": pid, "pos": p, "esp": esp, "preco": f["preco"], "obj": esp + PESO_VALORIZACAO * var,
+        cand[p].append({"id": pid, "pos": p, "esp": esp, "preco": f["preco"], "obj": esp + peso_val * var,
                         "tid": j.time_id})
     for p in cand:
         cand[p].sort(key=lambda c: -c["obj"])

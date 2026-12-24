@@ -32,7 +32,7 @@ import odds_jogador as J
 import pontuacao as P
 
 BASE = "https://www.football-data.co.uk/"
-DIVISAO = {"laliga": "SP1", "premier": "E0"}   # código da liga no football-data (a Champions não tem)
+DIVISAO = {"laliga": "SP1", "premier": "E0", "seriea": "I1"}   # código da liga no football-data (a Champions não tem)
 ODDS_API = {"champions": "soccer_uefa_champs_league"}   # ligas com as odds do jogo na the-odds-api.com
 # nomes do football-data que não dá para achar sozinho no partidas.csv
 NOMES = {"Alaves": "Deportivo Alavés", "Ath Bilbao": "Athletic Club", "Ath Madrid": "Atlético Madrid", "Barcelona": "FC Barcelona",
@@ -42,7 +42,8 @@ NOMES = {"Alaves": "Deportivo Alavés", "Ath Bilbao": "Athletic Club", "Ath Madr
          "Brighton": "Brighton & Hove Albion", "Coventry": "Coventry City", "Hull": "Hull City", "Ipswich": "Ipswich Town",
          "Leeds": "Leeds United", "Liverpool": "Liverpool FC", "Man City": "Manchester City", "Man United": "Manchester United",
          "Newcastle": "Newcastle United", "Nott'm Forest": "Nottingham Forest", "Tottenham": "Tottenham Hotspur",
-         "West Ham": "West Ham United", "Wolves": "Wolverhampton"}
+         "West Ham": "West Ham United", "Wolves": "Wolverhampton",
+         "Milan": "AC Milan", "Napoli": "SSC Napoli", "Roma": "AS Roma"}
 DIAS_DE_FOLGA = 3                    # o próximo jogo só vale se a data bater com a do partidas.csv (até 3 dias)
 COLUNAS = ["event_id", "data", "mandante", "visitante", "gols_mandante_esp", "gols_visitante_esp", "origem", "atualizado_em"]
 
