@@ -262,6 +262,8 @@
           display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; color: var(--suave);
           margin-bottom: 4px; border: 2px solid rgba(255,255,255,.3); }
   .foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #e9edf3; }
+  /* imagem ainda baixando (data-img, sem src): invisível, para não aparecer o quadrado claro; na foto ficam as iniciais por baixo */
+  img:not([src]) { visibility: hidden; }
   .vaga.capitao .foto { border-color: var(--destaque); }
   .formacoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
   .formacoes button { background: var(--painel); color: var(--texto); border: 1px solid var(--borda); border-radius: 999px; padding: 5px 13px; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
