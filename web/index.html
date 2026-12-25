@@ -429,6 +429,12 @@
   .grafico svg { width: 100%; height: auto; display: block; overflow: visible; }
   .grafico svg text { fill: var(--suave); font-size: 11px; font-family: inherit; }
   .grafico svg .rotulo { fill: var(--texto); font-weight: 600; }
+  /* muitas rodadas no celular: escala parada à esquerda, barras rolando; rtl faz a rolagem abrir no fim (últimas rodadas) */
+  .grafico [data-tip].marcado { fill: rgba(255, 255, 255, .07); }   /* rodada escolhida (toque ou mouse) */
+  .graf-rola { display: flex; align-items: flex-start; }
+  .grafico .graf-rola .graf-eixo { flex: none; }
+  .graf-rolagem { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; direction: rtl; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  .graf-rolagem svg { direction: ltr; max-width: none; }
   .secao { margin-top: 16px; }
   .secao h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
   .barrinha { height: 8px; border-radius: 4px; display: inline-block; vertical-align: middle; }
@@ -1228,6 +1234,29 @@ function marcasEixo(min, max, n = 4) {
   const out = []; for (let v = Math.ceil(min / passo) * passo; v <= max + 1e-9; v += passo) out.push(+v.toFixed(6));
   return out;
 }
+// Muitas rodadas (pedido do usuário, 25/12/2026): no celular, com mais de ROD_VISIVEIS, cada rodada fica com a largura de
+// 1/ROD_VISIVEIS do gráfico e ele rola para o lado (abre nas últimas; a escala da esquerda fica parada, num svg à parte).
+// Sem rolagem (PC, ou poucas rodadas), os nomes das rodadas aparecem um a cada tantos, contando da última.
+const ROD_VISIVEIS = 10;   // ~30 px por rodada num celular de 390 px (dedo grande: pedido do usuário)
+function layoutGrafico(n) {
+  const cel = ehCelular(), rola = cel && n > ROD_VISIVEIS + 2, largPlot = SVG_W - M.l - M.r;   // 11 ou 12 ainda cabem sem rolar
+  const banda = largPlot / (rola ? ROD_VISIVEIS : Math.max(n, 1));
+  const cada = rola ? 1 : Math.ceil(n / (cel ? 8 : 12));
+  return {rola, banda, W: rola ? M.l + M.r + banda * n : SVG_W, rotulo: i => (n - 1 - i) % cada === 0};
+}
+function svgGrafico(L, eixo, corpo, nome) {
+  if (!L.rola) return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="${nome}">${eixo}${corpo}</svg>`;
+  return `<div class="graf-rola"><svg class="graf-eixo" viewBox="0 0 ${M.l} ${SVG_H}" style="width:${M.l / SVG_W * 100}%" aria-hidden="true">${eixo}</svg>`
+    + `<div class="graf-rolagem"><svg viewBox="${M.l} 0 ${L.W - M.l} ${SVG_H}" style="width:${(L.W - M.l) / (SVG_W - M.l) * 100}%" role="img" aria-label="${nome}">${corpo}</svg></div></div>`;
+}
+// linhas de grade (no corpo, que rola) e números da escala (no eixo, parado)
+function grade(L, ticks, y, fmt) {
+  return {
+    eixo: ticks.map(t => `<text x="${M.l - 6}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`).join(""),
+    corpo: ticks.map(t => `<line x1="${M.l}" x2="${L.W - M.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grade)" stroke-width="1"/>`).join(""),
+  };
+}
+
 function barraArredondada(x, y0, y1, w, r) {
   // barra ancorada na linha de base (y0) com só a ponta de dados arredondada
   const h = Math.abs(y1 - y0); r = Math.min(r, h / 2, w / 2);
@@ -1241,13 +1270,12 @@ function graficoPontos(hist) {
   const ticks = marcasEixo(ymin, ymax);
   const lo = Math.min(ymin, ticks[0]), hi = Math.max(ymax, ticks[ticks.length - 1]);
   const y = escala(lo, hi, SVG_H - M.b, M.t);
-  const banda = (SVG_W - M.l - M.r) / Math.max(hist.length, 1), w = Math.min(28, banda * 0.6);
-  let s = ticks.map(t => `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grade)" stroke-width="1"/>
-    <text x="${M.l - 6}" y="${y(t) + 4}" text-anchor="end">${t.toLocaleString("pt-BR")}</text>`).join("");
-  s += `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--suave)" stroke-width="1"/>`;
+  const L = layoutGrafico(hist.length), banda = L.banda, w = Math.min(28, banda * 0.6);
+  const g = grade(L, ticks, y, t => t.toLocaleString("pt-BR"));
+  let s = g.corpo + `<line x1="${M.l}" x2="${L.W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--suave)" stroke-width="1"/>`;
   hist.forEach((h, i) => {
     const cx = M.l + banda * i + banda / 2;
-    s += `<text x="${cx}" y="${SVG_H - 8}" text-anchor="middle">R${h.rodada}</text>`;
+    if (L.rotulo(i)) s += `<text x="${cx}" y="${SVG_H - 8}" text-anchor="middle">R${h.rodada}</text>`;
     const tip = h.pontos == null ? `Rodada ${h.rodada}\nnão jogou`
       : `Rodada ${h.rodada} · x ${h.adversario} (${h.mando === "casa" ? "C" : "F"})\n${n2(h.pontos)} pts · ${h.minutos} min${h.scouts ? "\n" + h.scouts : ""}`;
     if (h.pontos != null) {
@@ -1255,9 +1283,9 @@ function graficoPontos(hist) {
     } else {
       s += `<text x="${cx}" y="${y(0) - 5}" text-anchor="middle">–</text>`;
     }
-    s += `<rect x="${M.l + banda * i}" y="${M.t}" width="${banda}" height="${SVG_H - M.t - M.b}" fill="transparent" data-tip="${esc(tip)}"/>`;
+    s += `<rect x="${M.l + banda * i}" y="0" width="${banda}" height="${SVG_H}" fill="transparent" data-tip="${esc(tip)}"/>`;
   });
-  return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="Pontos por rodada">${s}</svg>`;
+  return svgGrafico(L, g.eixo, s, "Pontos por rodada");
 }
 
 // perfil: pontos do time em cada rodada jogada (barra mais clara = rodada em andamento, parcial); clicar abre a rodada
@@ -1270,23 +1298,21 @@ function graficoTime(rodadas) {
   if (ticks[ticks.length - 1] < ymax - 1e-9) ticks.push(+(ticks[ticks.length - 1] + passo).toFixed(6));   // a maior barra fica abaixo da última linha
   const lo = Math.min(ymin, ticks[0]), hi = Math.max(ymax, ticks[ticks.length - 1]);
   const y = escala(lo, hi, SVG_H - M.b, M.t);
-  const banda = (SVG_W - M.l - M.r) / Math.max(rodadas.length, 1), w = Math.min(28, banda * 0.6);
-  const cada = Math.ceil(rodadas.length / 12);          // muitas rodadas: rótulo de uma em cada tantas, contando da última
-  let s = ticks.map(v => `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grade)" stroke-width="1"/>
-    <text x="${M.l - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("pt-BR")}</text>`).join("");
-  s += `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--suave)" stroke-width="1"/>`;
+  const L = layoutGrafico(rodadas.length), banda = L.banda, w = Math.min(28, banda * 0.6);
+  const g = grade(L, ticks, y, v => v.toLocaleString("pt-BR"));
+  let s = g.corpo + `<line x1="${M.l}" x2="${L.W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--suave)" stroke-width="1"/>`;
   rodadas.forEach((r, i) => {
     const cx = M.l + banda * i + banda / 2, parcial = r.status !== "encerrada";
-    if ((rodadas.length - 1 - i) % cada === 0) s += `<text x="${cx}" y="${SVG_H - 8}" text-anchor="middle">R${r.rodada}</text>`;
+    if (L.rotulo(i)) s += `<text x="${cx}" y="${SVG_H - 8}" text-anchor="middle">R${r.rodada}</text>`;
     if (r.pontos != null) {
       s += `<path d="${barraArredondada(cx - w / 2, y(0), y(r.pontos), w, 4)}" fill="var(--serie)"${parcial ? ' fill-opacity=".45"' : ""}/>`;
     } else {
       s += `<text x="${cx}" y="${y(0) - 5}" text-anchor="middle">–</text>`;
     }
     const tip = `Rodada ${r.rodada}\n${r.pontos == null ? "sem escalação" : `${n2(r.pontos)} pts${parcial ? " (parcial)" : ""}`}`;
-    s += `<rect x="${M.l + banda * i}" y="${M.t}" width="${banda}" height="${SVG_H - M.t - M.b}" fill="transparent" data-tip="${esc(tip)}"${r.pontos != null ? ` data-pfrod="${r.rodada}" style="cursor:pointer"` : ""}/>`;
+    s += `<rect x="${M.l + banda * i}" y="0" width="${banda}" height="${SVG_H}" fill="transparent" data-tip="${esc(tip)}"${r.pontos != null ? ` data-pfrod="${r.rodada}" style="cursor:pointer"` : ""}/>`;
   });
-  return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="Pontuação do time por rodada">${s}</svg>`;
+  return svgGrafico(L, g.eixo, s, "Pontuação do time por rodada");
 }
 
 function graficoPreco(hist, precoAtual) {
@@ -1300,17 +1326,19 @@ function graficoPreco(hist, precoAtual) {
   const ticks = marcasEixo(Math.min(...vals) - pad, Math.max(...vals) + pad);
   const lo = Math.min(ticks[0], Math.min(...vals) - pad), hi = Math.max(ticks[ticks.length - 1], Math.max(...vals) + pad);
   const y = escala(lo, hi, SVG_H - M.b, M.t);
-  const passo = (SVG_W - M.l - M.r) / Math.max(pts.length - 1, 1);
-  const x = i => M.l + (pts.length === 1 ? (SVG_W - M.l - M.r) / 2 : passo * i);
-  let s = ticks.map(t => `<line x1="${M.l}" x2="${SVG_W - M.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grade)" stroke-width="1"/>
-    <text x="${M.l - 6}" y="${y(t) + 4}" text-anchor="end">${n1(t)}</text>`).join("");
-  s += `<polyline points="${pts.map((p, i) => `${x(i)},${y(p.v)}`).join(" ")}" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const L = layoutGrafico(pts.length), passo = (SVG_W - M.l - M.r) / Math.max(pts.length - 1, 1);
+  // rolando: um ponto no meio de cada faixa, como as barras; sem rolar, do canto esquerdo ao direito
+  const x = i => L.rola ? M.l + L.banda * i + L.banda / 2 : M.l + (pts.length === 1 ? (SVG_W - M.l - M.r) / 2 : passo * i);
+  const g = grade(L, ticks, y, n1);
+  let s = g.corpo + `<polyline points="${pts.map((p, i) => `${x(i)},${y(p.v)}`).join(" ")}" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   pts.forEach((p, i) => {
-    s += `<text x="${x(i)}" y="${SVG_H - 8}" text-anchor="middle">${p.rot}</text>`;
+    if (L.rotulo(i)) s += `<text x="${x(i)}" y="${SVG_H - 8}" text-anchor="middle">${p.rot}</text>`;
     s += `<circle cx="${x(i)}" cy="${y(p.v)}" r="4" fill="var(--serie)" stroke="var(--painel2)" stroke-width="2"/>`;
-    s += `<circle cx="${x(i)}" cy="${y(p.v)}" r="13" fill="transparent" data-tip="${esc(p.tip)}"/>`;
+    // a faixa inteira da rodada (de cima a baixo, com os nomes; metade do caminho até os vizinhos) responde ao toque
+    const meia = (L.rola ? L.banda : passo) / 2, x0 = Math.max(M.l, x(i) - meia), x1 = Math.min(L.W - M.r, x(i) + meia);
+    s += `<rect x="${x0}" y="0" width="${Math.max(x1 - x0, 1)}" height="${SVG_H}" fill="transparent" data-tip="${esc(p.tip)}"/>`;
   });
-  return `<svg viewBox="0 0 ${SVG_W} ${SVG_H}" role="img" aria-label="Evolução do preço">${s}</svg>`;
+  return svgGrafico(L, g.eixo, s, "Evolução do preço");
 }
 
 // ------------------------------------------------------------ painel do jogador
@@ -1480,15 +1508,22 @@ function desenharLadoJogo() {
 }
 
 // tooltip dos gráficos
-document.addEventListener("mousemove", e => {
+// (toque: a faixa tocada fica marcada e o quadro aparece bem acima do dedo, para dedo grande ver o que escolheu)
+function mostrarTip(e, toque) {
   const alvo = e.target.closest?.("[data-tip]"), tip = $("#tip");
+  document.querySelectorAll("[data-tip].marcado").forEach(a => { if (a !== alvo) a.classList.remove("marcado"); });
   if (!alvo) { tip.style.display = "none"; return; }
+  alvo.classList.add("marcado");
   tip.textContent = alvo.getAttribute("data-tip");
   tip.style.display = "block";
   const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
-  tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
-});
+  tip.style.left = Math.max(8, Math.min(e.clientX + (toque ? -w / 2 : 14), innerWidth - w - 8)) + "px";
+  tip.style.top = Math.max(8, e.clientY - h - (toque ? 48 : 12)) + "px";
+}
+let ultimoToque = 0;   // depois de um toque o celular também manda um mousemove: esse é ignorado (o quadro fica acima do dedo)
+document.addEventListener("mousemove", e => { if (Date.now() - ultimoToque > 800) mostrarTip(e, false); });
+document.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") { ultimoToque = Date.now(); mostrarTip(e, true); } });
+document.addEventListener("scroll", () => { $("#tip").style.display = "none"; }, true);   // rolou: o quadro não fica solto na tela
 
 // ------------------------------------------------------------ outras abas
 function montarSelRodada() {
