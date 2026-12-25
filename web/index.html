@@ -842,11 +842,13 @@ async function trocarLiga(liga) {
   Object.assign(S, estadoInicial());
   $("#modal").classList.remove("aberto"); $("#popup").classList.remove("aberto"); fecharMercadoCel();
   $("#f-pos").innerHTML = OPCOES_POS.f; $("#p-pos").innerHTML = OPCOES_POS.p;
-  ["#f-nome", "#p-nome"].forEach(id => { $(id).value = ""; });
+  // filtros do mercado zerados (o de clubes é da liga anterior; a lista nova vem do iniciar sem nada marcado); a ordem fica
+  ["#f-nome", "#p-nome", "#f-max"].forEach(id => { $(id).value = ""; });
+  document.querySelectorAll("#f-status button.ativa").forEach(b => b.classList.remove("ativa"));
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("ativo", b.dataset.aba === "visao"));
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("ativa", a.id === "aba-visao"));
   window.scrollTo(0, 0);
-  try { await iniciar(); }
+  try { await iniciar(); atualizarBotaoClubes(); contarFiltros(); }
   catch (e) { document.querySelector("main").innerHTML = `<div class="msg erro" style="display:block">${esc(e.message)}</div>`; }
 }
 
