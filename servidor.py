@@ -226,18 +226,22 @@ def bandeira_pais(codigo):
 
 # versão leve das imagens (pedido do usuário, 25/12/2026: menos dados móveis de quem acessa, sem guardar nada no aparelho)
 QUALIDADE_LEVE = {"player": 60, "manager": 60, "team": 75, "flag": 75}   # WebP; foto de 150 px: 8,5 KB -> 1,9 KB
+LADO_ESCUDO_PEQUENO = 64   # escudo das listas (20 a 30 px na tela): 5,2 KB -> 2,5 KB; `/img/clube/{id}?p`
 
 
-def versao_leve(arq):
-    """(bytes, tipo) da imagem para mandar: a mesma recomprimida em WebP, guardada neste PC em imagens/leve/<tipo>/ e
-    refeita se a original mudar. Se a leve não sair menor (ou faltar o Pillow), vai a original."""
+def versao_leve(arq, lado=None):
+    """(bytes, tipo) da imagem para mandar: a mesma recomprimida em WebP (com `lado`, reduzida a no máximo lado x lado px),
+    guardada neste PC em imagens/leve/<tipo>/ e refeita se a original mudar. Se a leve não sair menor (ou faltar o Pillow),
+    vai a original."""
     arq = Path(arq)
-    leve = arq.parent.parent / "leve" / arq.parent.name / (arq.stem + ".webp")
+    leve = arq.parent.parent / "leve" / arq.parent.name / (arq.stem + (f"_{lado}" if lado else "") + ".webp")
     try:
         if not leve.exists() or leve.stat().st_mtime < arq.stat().st_mtime:
             from PIL import Image
             with Image.open(arq) as im:
                 im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
+                if lado:
+                    im.thumbnail((lado, lado), Image.LANCZOS)
                 buf = io.BytesIO()
                 im.save(buf, "WEBP", quality=QUALIDADE_LEVE.get(arq.parent.name, 70), alpha_quality=80, method=6)
             leve.parent.mkdir(parents=True, exist_ok=True)
@@ -1060,7 +1064,8 @@ class Handler(BaseHTTPRequestHandler):
             arq = escudo_clube(int(tid)) if tid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem escudo"}, 404)
-            return self._enviar(*versao_leve(arq), cache=CACHE_IMAGEM)
+            return self._enviar(*versao_leve(arq, LADO_ESCUDO_PEQUENO if "p" in parse_qs(u.query, keep_blank_values=True) else None),
+                                cache=CACHE_IMAGEM)
         if u.path.startswith("/img/jogador/"):
             pid = u.path.removeprefix("/img/jogador/")
             arq = foto_jogador(int(pid)) if pid.isdigit() else None

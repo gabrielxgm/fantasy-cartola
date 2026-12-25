@@ -718,8 +718,8 @@ const sinal = v => `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : "suave"}">${v
 const dataBR = iso => iso ? new Date(iso).toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "-";
 const semAcento = t => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const iniciais = nome => { const p = String(nome).split(/\s+/).filter(Boolean); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
-// escudo do clube (baixado pelo servidor na primeira vez); some se não houver
-const escudo = id => id ? `<img class="escudo" data-img="/img/clube/${id}" alt="" onerror="this.remove()">` : "";
+// escudo do clube (baixado pelo servidor na primeira vez); some se não houver. `?p` = versão pequena (64 px), para listas e cards
+const escudo = id => id ? `<img class="escudo" data-img="/img/clube/${id}?p" alt="" onerror="this.remove()">` : "";
 // quem não tem foto na fonte de dados ganha uma silhueta genérica (cabeça e ombros, sem rosto)
 const SEM_FOTO = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9c2cc"/><stop offset="1" stop-color="#8d98a5"/></linearGradient></defs>
@@ -855,7 +855,7 @@ async function iniciar() {
   const idClube = Object.fromEntries(S.mercado.map(j => [j.time, j.time_id]));
   const clubes = Object.keys(idClube).filter(c => idClube[c]).sort((a, b) => a.localeCompare(b));   // sem "sem clube" (time_id 0)
   $("#f-clube-lista").innerHTML = `<div class="multi-acoes"><button type="button" data-multi="todos">marcar todos</button><button type="button" data-multi="limpar">limpar</button></div>`
-    + clubes.map(c => `<label><input type="checkbox" value="${esc(c)}">${idClube[c] ? `<img data-img="/img/clube/${idClube[c]}" alt="" onerror="this.remove()">` : ""}${esc(c)}</label>`).join("");
+    + clubes.map(c => `<label><input type="checkbox" value="${esc(c)}">${idClube[c] ? `<img data-img="/img/clube/${idClube[c]}?p" alt="" onerror="this.remove()">` : ""}${esc(c)}</label>`).join("");
 
   const opClubes = '<option value="">-</option>' + S.estado.clubes.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
   S.opClubes = opClubes;
@@ -988,9 +988,9 @@ function cardCheio(j, o) {
   const dica = caro ? `Reserva acima do teto: o titular mais barato da posição custa ${cs(teto)}` : sil ? COR_STATUS[sil][1] : "";
   return `<div class="fig ${classes.join(" ")}" ${sil ? `style="--cor-status:${COR_STATUS[sil][0]}"` : ""} ${dica ? `title="${dica}"` : ""}>
     <div class="fig-topo link" data-jog="${j.id}">
-      <img class="fig-escudo" data-img="/img/clube/${j.time_id}" alt="" onerror="this.remove()">
+      <img class="fig-escudo" data-img="/img/clube/${j.time_id}?p" alt="" onerror="this.remove()">
       ${foto(j)}
-      ${j.time_id ? `<img class="fig-clube" data-img="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}
+      ${j.time_id ? `<img class="fig-clube" data-img="/img/clube/${j.time_id}?p" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}
     </div>
     ${botaoC}${botaoLuxo}${tirar}${selo}
     <div class="fig-nome link" data-jog="${j.id}" title="${esc(j.nome)} · ${esc(j.time)}">${esc(nomeCurto(j.nome))}</div>
@@ -1368,7 +1368,7 @@ async function abrirJogador(id) {
   }
   $("#modal-corpo").innerHTML = `
     <div class="linha" style="justify-content:space-between;align-items:flex-start">
-      <div class="cab-jog"><div class="foto-esc">${foto(j)}${j.time_id ? `<img class="mini-escudo" data-img="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}</div>
+      <div class="cab-jog"><div class="foto-esc">${foto(j)}${j.time_id ? `<img class="mini-escudo" data-img="/img/clube/${j.time_id}?p" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}</div>
         <div><h2>${esc(j.nome)}</h2>
           <div><span class="tag ${j.pos}">${esc(S.estado.posicoes[j.pos] || j.pos)}</span> <span class="suave">${esc(j.time)}</span>
           ${j.pais ? `<img class="bandeira" data-img="/img/bandeira/${esc(j.pais)}" alt="${esc(j.pais_nome)}" title="${esc(j.pais_nome)}" onerror="this.remove()">` : ""}
