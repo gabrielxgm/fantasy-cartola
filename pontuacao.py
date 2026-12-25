@@ -20,7 +20,8 @@ from zoneinfo import ZoneInfo
 RAIZ = Path(__file__).resolve().parent
 # Modos (ligas) do mesmo site: a mesma conta joga em todas, com um time por liga (cada liga tem a sua pasta de dados e
 # o seu arquivo de times). valendo_desde: na rodada que contém essa hora, os jogos que começam antes dela não valem
-# (o fantasy da liga começou no meio da rodada).
+# (o fantasy da liga começou no meio da rodada). jogos_fora: event_ids que não valem no fantasy (decisão do usuário), ficam em
+# Rodada.fora: sem pontos, sem valorização e sem fechar o mercado.
 #   rodadas "datas": jogos agrupados por data (Champions: ida e volta do mata-mata viram rodadas separadas, e os
 #                    jogos das 18:45 do primeiro dia não valem)
 #   rodadas "numero": pela rodada do campeonato (coluna rodada do partidas.csv); jogo adiado e remarcado para
@@ -37,7 +38,8 @@ LIGAS = {
                   "posicao_das_ligas": True, "posicao_ligas_nacionais": True},
     "laliga": {"nome": "La Liga", "torneio": 8, "dados": "dados_laliga", "anterior": "dados_laliga_2526",
                "times": "times_laliga.json", "rodadas": "numero",
-               "valendo_desde": "2026-12-12 14:30"},   # rodada 16 a partir de Málaga x Barcelona
+               "valendo_desde": "2026-12-12 14:30",   # rodada 16 a partir de Málaga x Barcelona
+               "jogos_fora": {16462618}},             # Elche x Getafe (rodada 19, sexta 08/01/2027): não vale (pedido do usuário, 25/12/2026)
     "premier": {"nome": "Premier League", "torneio": 17, "dados": "dados_premier", "anterior": "dados_premier_2526",
                 "times": "times_premier.json", "rodadas": "numero", "mapas": False,
                 # a função em campo que tira as dúvidas do cadastro vem da temporada passada
@@ -493,6 +495,11 @@ def montar_rodadas(partidas, agora, forcar_mercado=False, liga=None):
         for i, (js, fora) in enumerate(grupos):
             if data(js[0]["data"]) < desde <= data(js[-1]["data"]):
                 grupos[i] = ([p for p in js if data(p["data"]) >= desde], fora + [p for p in js if data(p["data"]) < desde])
+
+    if cfg.get("jogos_fora"):
+        tira = {str(e) for e in cfg["jogos_fora"]}
+        grupos = [([p for p in js if p["event_id"] not in tira] or js, fora + [p for p in js if p["event_id"] in tira])
+                  for js, fora in grupos]
 
     resultado = []
     for n, (js, fora) in enumerate(grupos, 1):

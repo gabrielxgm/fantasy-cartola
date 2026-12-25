@@ -298,7 +298,7 @@
   .modal-fundo.aberto { display: flex; }
   td.da { color: var(--verde); font-weight: 600; }
   td.nao-da { color: var(--vermelho); font-weight: 600; }
-  tr.sem-saldo td:not(.nao-da) { opacity: .55; }
+  tr.sem-saldo td:not(.nao-da), tr.sem-vaga td { opacity: .55; }
   .modal-fundo.centro { align-items: center; z-index: 20; }
   .modal.popup { width: min(380px, 92vw); text-align: center; padding: 26px 24px 20px; }
   .popup h2 { margin: 10px 0 4px; font-size: 22px; }
@@ -1186,10 +1186,12 @@ function desenharMercado() {
   $("#lista-mercado").innerHTML = lista.map(j => {
     const ja = S.escalados.includes(j.id) || noBanco(j.id);
     const dest = editavel ? destinoDe(j) : null;
-    const bolso = !editavel || ja || dest === "reserva" ? "" : j.preco <= saldo + 1e-9 ? "da" : "nao-da";
+    const bolso = !editavel || ja || !dest || dest === "reserva" ? "" : j.preco <= saldo + 1e-9 ? "da" : "nao-da";
     const botao = !editavel ? "" : ja ? `<button class="mini" data-tirar="${j.id}">tirar</button>`
       : `<button class="mini" data-por="${j.id}" ${dest ? "" : "disabled"} title="${dest === "reserva" ? "pôr no banco" : "escalar"}">${dest === "reserva" ? "R" : "+"}</button>`;
-    return `<tr class="${bolso === "nao-da" ? "sem-saldo" : ""}">
+    // posição cheia (sem vaga de titular nem no banco): linha toda escura, sem a cor do preço
+    const semVaga = editavel && !ja && !dest;
+    return `<tr class="${semVaga ? "sem-vaga" : bolso === "nao-da" ? "sem-saldo" : ""}">
       <td>${botao}</td>
       <td><span class="tag ${j.pos}">${j.pos}</span> <span class="link" data-jog="${j.id}">${esc(j.nome)}</span>${noBanco(j.id) ? ' <span class="tag">reserva</span>' : ""}${tagSituacao(j)}
         <div class="so-cel mp-info">${escudo(j.time_id)} ${esc(j.time)} · ${esc(j.proximo || "sem jogo")}</div></td>
