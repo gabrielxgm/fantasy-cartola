@@ -1,6 +1,6 @@
-# Fantasy da Champions e da La Liga (estilo Cartola)
+# Fantasy da Champions, La Liga, Premier League e Série A (estilo Cartola)
 
-Fantasy game pessoal da UEFA Champions League e da La Liga, com as regras do Cartola FC: scouts e pesos, capitão,
+Fantasy game pessoal da UEFA Champions League, da La Liga, da Premier League e da Série A italiana, com as regras do Cartola FC: scouts e pesos, capitão,
 banco de reservas e reserva de luxo, técnico, mercado que fecha no primeiro jogo da rodada e valorização dos jogadores.
 Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a sua conta e um time em cada liga.
 
@@ -10,7 +10,7 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
 - `servidor.py` + `web/`: interface web local, com contas para os amigos jogarem por VPN.
 - `servidor_automatico.py`: sobe o servidor quando o Windows liga e o reinicia se cair.
 - `claude_fc.py`: "Claude FC", um time do computador que escala sozinho e disputa o ranking.
-- `odds.py`: odds dos jogos viram gols esperados, usados pelo Claude FC (La Liga e Premier League pelo football-data.co.uk;
+- `odds.py`: odds dos jogos viram gols esperados, usados pelo Claude FC (La Liga, Premier League e Série A pelo football-data.co.uk;
   Champions pela the-odds-api.com, com chave própria em `chave_odds.txt`).
 - `odds_jogador.py`: guarda as odds de cada jogador marcar (the-odds-api.com), para comparar com o modelo; não entra nele.
 
@@ -28,6 +28,9 @@ Roda num PC de casa, e os amigos jogam pela VPN (ex.: Tailscale), cada um com a 
   resumo de cada jogo com a pontuação de cada jogador).
 - **Parciais ao vivo**: pontos provisórios dos jogos em andamento, com bolinha vermelha enquanto o jogo rola.
 - App instalável no celular (PWA).
+- **Pouco dado móvel**: fotos e escudos em WebP reduzido, baixados uma vez só por página aberta e guardados só na
+  memória (nada fica gravado no aparelho); respostas da API com ETag (sem mudança, volta um 304 de poucos bytes);
+  trocar de liga não recarrega a página; botão "Economia de dados" no cabeçalho, que tira todas as imagens.
 
 ## Como rodar
 
@@ -49,10 +52,12 @@ provisórios (campo, ficha, ranking e aba Pontuação). Eles não mudam média, 
 reserva já entra no lugar do titular que não vai mais pontuar se estiver com mais de 0 no momento (a troca desfaz
 se ele cair para 0 ou menos); a reserva de luxo espera o resultado oficial.
 
-Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão e La Liga), com a
-pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um time em
-cada liga. Liga com `em_preparo` não aparece no site até os dados estarem prontos.
+Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão, La Liga, Premier League e
+Série A), com a pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um
+time em cada liga. Liga com `em_preparo` não aparece no site até os dados estarem prontos.
 Champions agrupa as rodadas por data; liga de pontos corridos usa a coluna `rodada` do `partidas.csv`.
+`valendo_desde` faz a liga começar no meio de uma rodada, e `jogos_fora` (ids de jogos) tira um jogo do fantasy:
+ele não dá pontos nem fecha o mercado.
 
 ```bash
 python coletor.py                        # gera os CSVs com a sua fonte de dados
@@ -61,10 +66,11 @@ python cartola.py mercado --pos M        # jogadores com preço, média e próxi
 python cartola.py regras                 # regras de pontuação e valorização
 python servidor.py                       # interface web em http://localhost:8000
 python servidor.py --host IP_DA_VPN      # para os amigos acessarem pela VPN (ex.: Tailscale)
+python servidor.py --host IP --cert site.crt --chave site.key --nome NOME   # com HTTPS (ex.: certificado do Tailscale)
 python cartola.py --liga laliga ranking  # linha de comando em outra liga
 ```
 
-Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada aberta (padrão: La Liga), com um
+Time do computador: `claude_fc.py` escala sozinho o time "Claude FC" na rodada aberta (padrão: La Liga; joga as quatro ligas), com um
 modelo de pontos esperados treinado nas rodadas já encerradas: forma do jogador em cada scout, o que o adversário
 cede à função dele, chance de sair sem sofrer gol, xG/xA, preço e valorização esperada (precisa de `numpy`; `scipy`
 deixa a escolha exata). Com o `odds.csv` (opcional, `python odds.py --liga laliga`, precisa de `scipy`), os gols esperados
@@ -77,7 +83,7 @@ Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `F
 Fonte dos dados no rodapé do site: crie `fonte_dados.txt` com o nome na 1ª linha e o endereço na 2ª
 (ou a variável `FANTASY_FONTE_DADOS="Nome|https://site"`). Sem isso, aparece "fonte configurada no coletor".
 
-Projeto pessoal, sem fins comerciais e sem ligação com a UEFA, a LaLiga, o SofaScore ou a Globo. Os dados
+Projeto pessoal, sem fins comerciais e sem ligação com a UEFA, a LaLiga, a Premier League, a Lega Serie A, o SofaScore ou a Globo. Os dados
 e as imagens não fazem parte deste repositório.
 
 ## Créditos
