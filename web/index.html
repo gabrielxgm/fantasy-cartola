@@ -742,7 +742,7 @@ const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img data-img="${j.
 // Imagens com menos dados móveis (pedido do usuário, 25/12/2026). O aparelho não guarda imagem nenhuma (o servidor manda
 // no-store); cada uma é baixada uma vez só enquanto a página está aberta e fica na memória (some ao fechar). Os <img> vêm
 // com data-img no lugar do src. Modo economia (botão no cabeçalho, guardado neste aparelho; liga sozinho com a economia
-// de dados do Android/Chrome): sem fotos de jogadores e técnicos nem bandeiras, ficam as iniciais; escudos continuam.
+// de dados do Android/Chrome): nenhuma imagem (fotos, bandeiras e escudos); ficam as iniciais e os nomes dos clubes.
 const IMG_MEMORIA = new Map();   // url -> Promise(object URL ou null se não existe)
 const economiaDados = () => localStorage.getItem("economia") === "1"
   || (localStorage.getItem("economia") === null && !!navigator.connection?.saveData);
@@ -756,7 +756,8 @@ function imagemNaMemoria(url) {
 function carregarImagem(img) {
   const url = img.dataset.img;
   img.removeAttribute("data-img");
-  if (economiaDados() && /^\/img\/(jogador|tecnico|bandeira)\//.test(url)) return img.remove();
+  // economia (pedido do usuário, 25/12/2026: tudo econômico): nenhuma imagem; ficam as iniciais e os nomes dos clubes
+  if (economiaDados()) return img.remove();
   imagemNaMemoria(url).then(u => u ? (img.src = u) : img.dispatchEvent(new Event("error")));   // sem imagem: o onerror de cada uma
 }
 new MutationObserver(mudancas => {
@@ -772,8 +773,8 @@ function botaoEconomia() {
   const ligado = economiaDados();
   b.classList.toggle("ligado", ligado);
   b.textContent = ligado ? "Economia de dados: ligada" : "Economia de dados";
-  b.title = ligado ? "Sem fotos de jogadores, técnicos e bandeiras (gasta menos dados). Toque para mostrar as fotos"
-                   : "Toque para não baixar as fotos de jogadores, técnicos e bandeiras (gasta menos dados móveis)";
+  b.title = ligado ? "Sem fotos, bandeiras nem escudos (gasta menos dados). Toque para mostrar as imagens"
+                   : "Toque para não baixar fotos, bandeiras nem escudos (gasta menos dados móveis)";
 }
 $("#bt-economia")?.addEventListener("click", () => {
   localStorage.setItem("economia", economiaDados() ? "0" : "1");
@@ -793,13 +794,29 @@ const estadoInicial = () => ({
 });
 const S = estadoInicial();
 
+// respostas dos GET guardadas só na memória da página (pedido do usuário, 25/12/2026): ao voltar para uma liga, a página manda
+// a marca (ETag) da que já tem; sem mudança o servidor responde só "não mudou" (304, ~200 bytes). Mudou algo: vem a nova.
+// Guarda o texto (não o objeto) para quem usa a resposta não alterar a cópia guardada.
+const API_MEMORIA = new Map();   // caminho com ?liga= -> {etag, texto}
+let DESVIO_RELOGIO = 0;          // hora do servidor − hora do aparelho (ms), do cabeçalho X-Agora
 async function api(caminho, opcoes) {
   const liga = LIGA;
   caminho += (caminho.includes("?") ? "&" : "?") + "liga=" + encodeURIComponent(liga);
-  const r = await fetch(caminho, opcoes);
-  const j = await r.json();
+  const get = !opcoes?.method || opcoes.method === "GET";
+  const guardada = get ? API_MEMORIA.get(caminho) : null;
+  const r = await fetch(caminho, guardada ? {...opcoes, headers: {...opcoes?.headers, "If-None-Match": guardada.etag}} : opcoes);
+  const hora = r.headers.get("X-Agora");   // hora do servidor em toda resposta (também no 304): acerta o cronômetro
+  if (hora) DESVIO_RELOGIO = new Date(hora) - Date.now();
+  let texto;
+  if (r.status === 304 && guardada) texto = guardada.texto;
+  else {
+    texto = await r.text();
+    const etag = r.headers.get("ETag");
+    if (get && r.ok && etag) API_MEMORIA.set(caminho, {etag, texto});
+  }
+  const j = JSON.parse(texto);
   if (liga !== LIGA) return new Promise(() => {});   // trocou de liga no meio do pedido: a resposta da outra não é desenhada
-  if (!r.ok) throw new Error(j.erro || r.statusText);
+  if (!r.ok && r.status !== 304) throw new Error(j.erro || r.statusText);
   return j;
 }
 
@@ -837,7 +854,6 @@ async function iniciar() {
   prepararLiga();
   S.eu = await api("/api/eu");
   S.estado = await api("/api/estado");
-  S.desvioRelogio = new Date(S.estado.agora) - Date.now();
   if (!S.eu.usuario) {   // ninguém entrou: só a tela de login
     $("#lg-clube").innerHTML = '<option value="">-</option>' + S.estado.clubes.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
     document.body.classList.add("sem-login");
@@ -1706,7 +1722,7 @@ function abrirResumoRodada() {
 // ------------------------------------------------------------ visão geral
 // hora do servidor agora: a que veio no /api/estado mais o tempo que passou no aparelho desde então
 // (vale mesmo com o relógio do aparelho errado, e na simulação com --agora)
-const agoraServidor = () => Date.now() + (S.desvioRelogio || 0);
+const agoraServidor = () => Date.now() + DESVIO_RELOGIO;
 function faltaPara(iso) {
   const ms = new Date(iso) - agoraServidor();
   if (ms <= 0) return "mercado fechado: recarregue a página";

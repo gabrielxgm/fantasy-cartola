@@ -226,7 +226,7 @@ def bandeira_pais(codigo):
 
 # versão leve das imagens (pedido do usuário, 25/12/2026: menos dados móveis de quem acessa, sem guardar nada no aparelho)
 QUALIDADE_LEVE = {"player": 60, "manager": 60, "team": 75, "flag": 75}   # WebP; foto de 150 px: 8,5 KB -> 1,9 KB
-LADO_ESCUDO_PEQUENO = 64   # escudo das listas (20 a 30 px na tela): 5,2 KB -> 2,5 KB; `/img/clube/{id}?p`
+LADO_ESCUDO_PEQUENO = 48   # escudo das listas e cards (~20 px na tela): 5,2 KB -> 1,75 KB; `/img/clube/{id}?p`
 
 
 def versao_leve(arq, lado=None):
@@ -565,8 +565,9 @@ def parcial_do_jogo(dados, j):
 def api_estado(dados, q):
     aberta, atual = dados.rodada_aberta(), dados.rodada_atual()
     return {
-        # com segundos: o cronômetro da visão geral conta a partir desta hora
-        "agora": (CONFIG["agora"] or datetime.now()).isoformat(timespec="seconds"),
+        # a hora de verdade vai no cabeçalho X-Agora de toda resposta (o corpo fica igual entre pedidos e o ETag dá 304);
+        # aqui só a hora simulada (--agora), que não anda
+        "agora": CONFIG["agora"].isoformat(timespec="seconds") if CONFIG["agora"] else None,
         "simulado": CONFIG["agora"] is not None,
         "rodadas": [{
             "numero": r.numero, "fase": r.fase, "inicio": iso(r.inicio), "fim": iso(r.fim), "status": r.status,
@@ -979,6 +980,11 @@ ROTAS = {"eu": api_eu, "estado": api_estado, "mercado": api_mercado, "time": api
 
 # ---------------------------------------------------------------- HTTP
 
+def hora_do_servidor():
+    """Hora do fantasy (a simulada com --agora), com segundos, para o cronômetro da página."""
+    return (CONFIG["agora"] or datetime.now()).isoformat(timespec="seconds")
+
+
 # fotos, escudos, bandeiras e fotos de técnicos: o navegador de quem acessa não guarda (pedidas de novo a cada vez)
 CACHE_IMAGEM = "no-store"
 
@@ -991,11 +997,14 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 15
 
     def _enviar(self, corpo, tipo, status=200, cache="no-store", etag=False):
-        # etag: o navegador guarda a resposta e pergunta se mudou (If-None-Match); sem mudança, vai só um 304 vazio
+        # etag: o navegador guarda a resposta e pergunta se mudou (If-None-Match); sem mudança, vai só um 304 vazio.
+        # Nos /api/ quem guarda é a página, só na memória (`API_MEMORIA` no index.html), e ela mesma manda o If-None-Match.
+        etag = etag and status == 200
         if etag:
             marca = '"' + hashlib.sha256(corpo).hexdigest()[:20] + '"'
             if marca in (self.headers.get("If-None-Match") or ""):
                 self.send_response(304)
+                self.send_header("X-Agora", hora_do_servidor())
                 self.send_header("ETag", marca)
                 self.send_header("Cache-Control", cache)
                 self.end_headers()
@@ -1008,6 +1017,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("X-Agora", hora_do_servidor())   # o cronômetro da página conta a partir desta hora
         self.send_header("Cache-Control", cache)
         if comprimir:
             self.send_header("Content-Encoding", "gzip")
@@ -1027,8 +1037,8 @@ class Handler(BaseHTTPRequestHandler):
             return "login:" + login
         return ip
 
-    def _json(self, obj, status=200):
-        self._enviar(json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", status)
+    def _json(self, obj, status=200, etag=False):
+        self._enviar(json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", status, etag=etag)
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -1082,7 +1092,7 @@ class Handler(BaseHTTPRequestHandler):
             liga = liga_do_pedido(q)
             if q["__usuario"]:
                 garantir_time(q["__usuario"], liga)
-            self._json(rota(carregar(liga), q))
+            self._json(rota(carregar(liga), q), etag=True)   # dado igual ao que a página já tem: só um 304
         except (ValueError, C.ErroEscalacao) as e:
             self._json({"erro": str(e)}, 400)
         except SystemExit as e:  # carregar() sem CSV
