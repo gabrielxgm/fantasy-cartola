@@ -18,6 +18,7 @@ import ssl
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -221,6 +222,33 @@ def bandeira_pais(codigo):
                       for l in linhas_de_todas_as_ligas(nome)}:
         return None
     return baixar_imagem("bandeira", codigo, pasta)
+
+
+# versão leve das imagens (pedido do usuário, 25/12/2026: menos dados móveis de quem acessa, sem guardar nada no aparelho)
+QUALIDADE_LEVE = {"player": 60, "manager": 60, "team": 75, "flag": 75}   # WebP; foto de 150 px: 8,5 KB -> 1,9 KB
+
+
+def versao_leve(arq):
+    """(bytes, tipo) da imagem para mandar: a mesma recomprimida em WebP, guardada neste PC em imagens/leve/<tipo>/ e
+    refeita se a original mudar. Se a leve não sair menor (ou faltar o Pillow), vai a original."""
+    arq = Path(arq)
+    leve = arq.parent.parent / "leve" / arq.parent.name / (arq.stem + ".webp")
+    try:
+        if not leve.exists() or leve.stat().st_mtime < arq.stat().st_mtime:
+            from PIL import Image
+            with Image.open(arq) as im:
+                im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
+                buf = io.BytesIO()
+                im.save(buf, "WEBP", quality=QUALIDADE_LEVE.get(arq.parent.name, 70), alpha_quality=80, method=6)
+            leve.parent.mkdir(parents=True, exist_ok=True)
+            tmp = leve.with_name(f"{leve.stem}.{threading.get_ident()}.tmp")
+            tmp.write_bytes(buf.getvalue())
+            os.replace(tmp, leve)
+        if leve.stat().st_size < arq.stat().st_size:
+            return leve.read_bytes(), "image/webp"
+    except Exception:
+        pass
+    return arq.read_bytes(), "image/png"
 
 
 def foto_jogador(pid):
@@ -1020,25 +1048,25 @@ class Handler(BaseHTTPRequestHandler):
             arq = foto_tecnico(int(mid)) if mid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem foto"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
+            return self._enviar(*versao_leve(arq), cache=CACHE_IMAGEM)
         if u.path.startswith("/img/bandeira/"):
             cod = u.path.removeprefix("/img/bandeira/")
             arq = bandeira_pais(cod) if re.fullmatch(r"[A-Z]{2}", cod) else None
             if not arq:
                 return self._json({"erro": "sem bandeira"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
+            return self._enviar(*versao_leve(arq), cache=CACHE_IMAGEM)
         if u.path.startswith("/img/clube/"):
             tid = u.path.removeprefix("/img/clube/")
             arq = escudo_clube(int(tid)) if tid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem escudo"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
+            return self._enviar(*versao_leve(arq), cache=CACHE_IMAGEM)
         if u.path.startswith("/img/jogador/"):
             pid = u.path.removeprefix("/img/jogador/")
             arq = foto_jogador(int(pid)) if pid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem foto"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
+            return self._enviar(*versao_leve(arq), cache=CACHE_IMAGEM)
         rota = ROTAS.get(u.path.removeprefix("/api/")) if u.path.startswith("/api/") else None
         if not rota:
             return self._json({"erro": "não encontrado"}, 404)

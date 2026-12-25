@@ -52,6 +52,9 @@
   nav button { background: none; border: 0; color: var(--suave); padding: 8px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
   nav button.ativo, nav button:hover { background: var(--painel2); color: var(--texto); }
   .aviso-sim { margin-left: auto; color: var(--destaque); font-size: 12px; }
+  .bt-economia { background: none; color: var(--suave); border: 1px solid var(--borda); border-radius: 8px; padding: 5px 10px;
+                 font: inherit; font-size: 12px; cursor: pointer; }
+  .bt-economia.ligado { color: var(--texto); border-color: var(--destaque); }
   main { padding: 16px 20px; max-width: 1500px; margin: 0 auto; }
   .aba { display: none; } .aba.ativa { display: block; }
   .fontes { margin: 28px auto 8px; padding-top: 14px; border-top: 1px solid var(--borda); color: var(--suave);
@@ -562,6 +565,7 @@
     <button data-aba="regras">Regras</button>
   </nav>
   <div class="aviso-sim" id="aviso-sim"></div>
+  <button type="button" id="bt-economia" class="bt-economia">Economia de dados</button>
 </header>
 
 <main>
@@ -703,8 +707,8 @@ Nulo: sem informação, no banco, não relacionado ou fora por outro motivo">
 const FONTE_DADOS = "__FONTE_DADOS__";
 // modos (ligas): a mesma conta joga em todas, com um time em cada; a escolhida fica guardada neste aparelho
 const LIGAS = __LIGAS__;
-const LIGA = LIGAS[localStorage.getItem("liga")] ? localStorage.getItem("liga") : Object.keys(LIGAS)[0];
-const NOME_LIGA = LIGAS[LIGA];
+let LIGA = LIGAS[localStorage.getItem("liga")] ? localStorage.getItem("liga") : Object.keys(LIGAS)[0];   // muda em trocarLiga
+let NOME_LIGA = LIGAS[LIGA];
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n2 = v => (v ?? 0).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -715,7 +719,7 @@ const dataBR = iso => iso ? new Date(iso).toLocaleString("pt-BR", {day: "2-digit
 const semAcento = t => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const iniciais = nome => { const p = String(nome).split(/\s+/).filter(Boolean); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
 // escudo do clube (baixado pelo servidor na primeira vez); some se não houver
-const escudo = id => id ? `<img class="escudo" src="/img/clube/${id}" alt="" onerror="this.remove()">` : "";
+const escudo = id => id ? `<img class="escudo" data-img="/img/clube/${id}" alt="" onerror="this.remove()">` : "";
 // quem não tem foto na fonte de dados ganha uma silhueta genérica (cabeça e ombros, sem rosto)
 const SEM_FOTO = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9c2cc"/><stop offset="1" stop-color="#8d98a5"/></linearGradient></defs>
@@ -727,21 +731,67 @@ const VIVO = '<span class="vivo" title="parcial: jogo em andamento (provisório 
 const MULT_TXT = () => "×" + String(S.estado.mult_capitao).replace(".", ",");
 const ptsCapitao = (bruto, total) => `<span class="cap-base"><span class="suave">${n2(bruto)}</span><span class="mult">${MULT_TXT()}</span></span>${n2(total)}`;
 const horaParcial = iso => iso ? `parcial das ${iso.slice(11, 16)}` : "";
-const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img src="${j.pos === "T" ? `/img/tecnico/${-j.id}` : `/img/jogador/${j.id}`}" alt="" onerror="this.onerror=null;this.src=SEM_FOTO"></div>`;
+const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img data-img="${j.pos === "T" ? `/img/tecnico/${-j.id}` : `/img/jogador/${j.id}`}" alt="" onerror="this.onerror=null;this.src=SEM_FOTO"></div>`;
+// Imagens com menos dados móveis (pedido do usuário, 25/12/2026). O aparelho não guarda imagem nenhuma (o servidor manda
+// no-store); cada uma é baixada uma vez só enquanto a página está aberta e fica na memória (some ao fechar). Os <img> vêm
+// com data-img no lugar do src. Modo economia (botão no cabeçalho, guardado neste aparelho; liga sozinho com a economia
+// de dados do Android/Chrome): sem fotos de jogadores e técnicos nem bandeiras, ficam as iniciais; escudos continuam.
+const IMG_MEMORIA = new Map();   // url -> Promise(object URL ou null se não existe)
+const economiaDados = () => localStorage.getItem("economia") === "1"
+  || (localStorage.getItem("economia") === null && !!navigator.connection?.saveData);
+function imagemNaMemoria(url) {
+  if (!IMG_MEMORIA.has(url)) {
+    IMG_MEMORIA.set(url, fetch(url).then(r => r.ok ? r.blob() : null).then(b => b && URL.createObjectURL(b))
+      .catch(() => { IMG_MEMORIA.delete(url); return null; }));   // falha de rede: tenta de novo na próxima vez
+  }
+  return IMG_MEMORIA.get(url);
+}
+function carregarImagem(img) {
+  const url = img.dataset.img;
+  img.removeAttribute("data-img");
+  if (economiaDados() && /^\/img\/(jogador|tecnico|bandeira)\//.test(url)) return img.remove();
+  imagemNaMemoria(url).then(u => u ? (img.src = u) : img.dispatchEvent(new Event("error")));   // sem imagem: o onerror de cada uma
+}
+new MutationObserver(mudancas => {
+  for (const m of mudancas) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    if (n.matches("img[data-img]")) carregarImagem(n);
+    n.querySelectorAll("img[data-img]").forEach(carregarImagem);
+  }
+}).observe(document.documentElement, {childList: true, subtree: true});
+function botaoEconomia() {
+  const b = $("#bt-economia");
+  if (!b) return;
+  const ligado = economiaDados();
+  b.classList.toggle("ligado", ligado);
+  b.textContent = ligado ? "Economia de dados: ligada" : "Economia de dados";
+  b.title = ligado ? "Sem fotos de jogadores, técnicos e bandeiras (gasta menos dados). Toque para mostrar as fotos"
+                   : "Toque para não baixar as fotos de jogadores, técnicos e bandeiras (gasta menos dados móveis)";
+}
+$("#bt-economia")?.addEventListener("click", () => {
+  localStorage.setItem("economia", economiaDados() ? "0" : "1");
+  location.reload();   // redesenha tudo com (ou sem) as fotos
+});
+botaoEconomia();
+
 const POS_BANCO = ["G", "L", "Z", "M", "A"];
 const bancoVazio = () => ({G: null, L: null, Z: null, M: null, A: null});
 
-const S = {
+// o que é de cada liga (trocarLiga zera tudo de novo)
+const estadoInicial = () => ({
   estado: null, mercado: [], porId: new Map(), time: null,
   formacao: "4-3-3", escalados: [], capitao: null,
   reservas: bancoVazio(), luxo: null,
   alvo: null,   // {papel: "titular"|"reserva", pos} quando o usuário clica numa vaga vazia
-};
+});
+const S = estadoInicial();
 
 async function api(caminho, opcoes) {
-  caminho += (caminho.includes("?") ? "&" : "?") + "liga=" + encodeURIComponent(LIGA);
+  const liga = LIGA;
+  caminho += (caminho.includes("?") ? "&" : "?") + "liga=" + encodeURIComponent(liga);
   const r = await fetch(caminho, opcoes);
   const j = await r.json();
+  if (liga !== LIGA) return new Promise(() => {});   // trocou de liga no meio do pedido: a resposta da outra não é desenhada
   if (!r.ok) throw new Error(j.erro || r.statusText);
   return j;
 }
@@ -754,7 +804,26 @@ function prepararLiga() {
   document.querySelectorAll(".nome-liga").forEach(e => e.textContent = NOME_LIGA);
   const sel = $("#sel-liga");
   sel.innerHTML = Object.entries(LIGAS).map(([k, n]) => `<option value="${k}"${k === LIGA ? " selected" : ""}>${esc(n)}</option>`).join("");
-  sel.onchange = () => { localStorage.setItem("liga", sel.value); location.reload(); };
+  sel.onchange = () => trocarLiga(sel.value);
+}
+
+// troca de liga sem recarregar a página (pedido do usuário, 25/12/2026): as imagens já baixadas continuam na memória
+// (IMG_MEMORIA) e não gastam dados de novo ao voltar para uma liga. Tudo o que é da liga é zerado e lido de novo.
+const OPCOES_POS = {f: $("#f-pos").innerHTML, p: $("#p-pos").innerHTML};
+async function trocarLiga(liga) {
+  if (!LIGAS[liga] || liga === LIGA) return;
+  localStorage.setItem("liga", liga);
+  LIGA = liga; NOME_LIGA = LIGAS[liga];
+  for (const k of Object.keys(S)) delete S[k];
+  Object.assign(S, estadoInicial());
+  $("#modal").classList.remove("aberto"); $("#popup").classList.remove("aberto"); fecharMercadoCel();
+  $("#f-pos").innerHTML = OPCOES_POS.f; $("#p-pos").innerHTML = OPCOES_POS.p;
+  ["#f-nome", "#p-nome"].forEach(id => { $(id).value = ""; });
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("ativo", b.dataset.aba === "visao"));
+  document.querySelectorAll(".aba").forEach(a => a.classList.toggle("ativa", a.id === "aba-visao"));
+  window.scrollTo(0, 0);
+  try { await iniciar(); }
+  catch (e) { document.querySelector("main").innerHTML = `<div class="msg erro" style="display:block">${esc(e.message)}</div>`; }
 }
 
 async function iniciar() {
@@ -786,7 +855,7 @@ async function iniciar() {
   const idClube = Object.fromEntries(S.mercado.map(j => [j.time, j.time_id]));
   const clubes = Object.keys(idClube).filter(c => idClube[c]).sort((a, b) => a.localeCompare(b));   // sem "sem clube" (time_id 0)
   $("#f-clube-lista").innerHTML = `<div class="multi-acoes"><button type="button" data-multi="todos">marcar todos</button><button type="button" data-multi="limpar">limpar</button></div>`
-    + clubes.map(c => `<label><input type="checkbox" value="${esc(c)}">${idClube[c] ? `<img src="/img/clube/${idClube[c]}" alt="" onerror="this.remove()">` : ""}${esc(c)}</label>`).join("");
+    + clubes.map(c => `<label><input type="checkbox" value="${esc(c)}">${idClube[c] ? `<img data-img="/img/clube/${idClube[c]}" alt="" onerror="this.remove()">` : ""}${esc(c)}</label>`).join("");
 
   const opClubes = '<option value="">-</option>' + S.estado.clubes.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
   S.opClubes = opClubes;
@@ -919,9 +988,9 @@ function cardCheio(j, o) {
   const dica = caro ? `Reserva acima do teto: o titular mais barato da posição custa ${cs(teto)}` : sil ? COR_STATUS[sil][1] : "";
   return `<div class="fig ${classes.join(" ")}" ${sil ? `style="--cor-status:${COR_STATUS[sil][0]}"` : ""} ${dica ? `title="${dica}"` : ""}>
     <div class="fig-topo link" data-jog="${j.id}">
-      <img class="fig-escudo" src="/img/clube/${j.time_id}" alt="" onerror="this.remove()">
+      <img class="fig-escudo" data-img="/img/clube/${j.time_id}" alt="" onerror="this.remove()">
       ${foto(j)}
-      ${j.time_id ? `<img class="fig-clube" src="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}
+      ${j.time_id ? `<img class="fig-clube" data-img="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}
     </div>
     ${botaoC}${botaoLuxo}${tirar}${selo}
     <div class="fig-nome link" data-jog="${j.id}" title="${esc(j.nome)} · ${esc(j.time)}">${esc(nomeCurto(j.nome))}</div>
@@ -1299,10 +1368,10 @@ async function abrirJogador(id) {
   }
   $("#modal-corpo").innerHTML = `
     <div class="linha" style="justify-content:space-between;align-items:flex-start">
-      <div class="cab-jog"><div class="foto-esc">${foto(j)}${j.time_id ? `<img class="mini-escudo" src="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}</div>
+      <div class="cab-jog"><div class="foto-esc">${foto(j)}${j.time_id ? `<img class="mini-escudo" data-img="/img/clube/${j.time_id}" alt="" title="${esc(j.time)}" onerror="this.remove()">` : ""}</div>
         <div><h2>${esc(j.nome)}</h2>
           <div><span class="tag ${j.pos}">${esc(S.estado.posicoes[j.pos] || j.pos)}</span> <span class="suave">${esc(j.time)}</span>
-          ${j.pais ? `<img class="bandeira" src="/img/bandeira/${esc(j.pais)}" alt="${esc(j.pais_nome)}" title="${esc(j.pais_nome)}" onerror="this.remove()">` : ""}
+          ${j.pais ? `<img class="bandeira" data-img="/img/bandeira/${esc(j.pais)}" alt="${esc(j.pais_nome)}" title="${esc(j.pais_nome)}" onerror="this.remove()">` : ""}
           ${tagSituacao(j)}</div>
           <div class="suave" style="margin-top:4px">Próximo jogo: ${esc(j.proximo || "sem jogo")}${j.proximo && j.proximo_data ? " · " + esc(dataJogo(j.proximo_data)) : ""}</div>
         </div>
@@ -1370,9 +1439,9 @@ async function abrirJogo(id) {
       <h2>DETALHES ${esc(sigla3(m.nome))} x ${esc(sigla3(v.nome))}</h2>
       <div class="suave">${esc(dia)} • ${dt.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})} • ${esc(g.fase)}</div>
       <div class="rj-placar">
-        <div class="lado esq"><span>${esc(m.nome)}</span><img src="/img/clube/${m.id}" alt="" onerror="this.remove()"></div>
+        <div class="lado esq"><span>${esc(m.nome)}</span><img data-img="/img/clube/${m.id}" alt="" onerror="this.remove()"></div>
         <b>${placar}</b>
-        <div class="lado dir"><img src="/img/clube/${v.id}" alt="" onerror="this.remove()"><span>${esc(v.nome)}</span></div></div>
+        <div class="lado dir"><img data-img="/img/clube/${v.id}" alt="" onerror="this.remove()"><span>${esc(v.nome)}</span></div></div>
       ${g.status === "agendado" ? "" : `<div class="suave">${g.parcial_em && g.status !== "encerrado" ? VIVO : ""}${esc(g.status)}${g.parcial_em ? ` · ${horaParcial(g.parcial_em)}` : ""}</div>`}
       <div class="rj-pts"><small>PONTUAÇÃO NO FANTASY${g.parcial_em ? " (PARCIAL)" : ""}</small><div>${pts(m)} <span class="suave">×</span> ${pts(v)}</div></div>
     </div>
@@ -1487,7 +1556,7 @@ async function carregarPerfil(rodada, outro) {
   const e = t?.escalacao;
   $("#perfil").innerHTML = `
     <div class="pf-topo">
-      ${p.clube ? `<img class="pf-escudo" src="/img/clube/${p.clube}" alt="" onerror="this.remove()">` : ""}
+      ${p.clube ? `<img class="pf-escudo" data-img="/img/clube/${p.clube}" alt="" onerror="this.remove()">` : ""}
       <h2 id="pf-nome">${esc(p.nome)}${p.nome === S.eu?.time ? ` <button class="pf-lapis" id="pf-renomear" title="Mudar o nome do time" aria-label="Mudar o nome do time">✎</button>` : ""}</h2>
       ${p.nome === S.eu?.time ? `<div class="pf-renome" id="pf-renome" hidden>
         <input id="pf-nome-novo" maxlength="30" value="${esc(p.nome)}" aria-label="Novo nome do time">
@@ -1581,7 +1650,7 @@ function abrirResumoRodada() {
   $("#modal-corpo").innerHTML = `
     <div class="linha" style="justify-content:space-between"><h2 style="margin:0">RESUMO DA RODADA ${r.rodada}</h2><button id="fechar" class="mini">✕</button></div>
     <div class="rs">
-      <div class="dest" style="border:0">${p.clube ? `<img src="/img/clube/${p.clube}" alt="" style="width:120px;height:120px;object-fit:contain" onerror="this.remove()">` : ""}
+      <div class="dest" style="border:0">${p.clube ? `<img data-img="/img/clube/${p.clube}" alt="" style="width:120px;height:120px;object-fit:contain" onerror="this.remove()">` : ""}
         <div class="nmg" style="text-transform:none;font-size:32px">${esc(p.nome)}</div></div>
       <h2>VEJA COMO VOCÊ SE SAIU NA <span style="color:#ff7a3d">RODADA ${r.rodada}</span></h2>
       <div class="bloco"><div class="ic">⚽</div><div>
