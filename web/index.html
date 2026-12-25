@@ -284,7 +284,8 @@
   .barra-acoes { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 
   /* modal do jogador */
-  .modal-fundo { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-start; justify-content: center; z-index: 10;
+  /* ficha (17) acima do mercado em tela cheia do celular (15) e dos filtros (16); popups do centro (20) acima de tudo */
+  .modal-fundo { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-start; justify-content: center; z-index: 17;
                  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4vh 0; }
   .modal { min-width: 0; max-width: 100%; }
   /* celular/tablet: alça no topo da ficha (arrastar para baixo fecha) */
